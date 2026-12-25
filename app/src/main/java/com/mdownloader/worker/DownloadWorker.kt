@@ -35,6 +35,9 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val enableTrimming = inputData.getBoolean("enableTrimming", false)
         val startTime = inputData.getString("startTime") ?: "00:00:00"
         val endTime = inputData.getString("endTime") ?: "00:00:00"
+        val playlistMode = inputData.getBoolean("playlistMode", false)
+        val downloadThumbnail = inputData.getBoolean("downloadThumbnail", false)
+        val speedLimitKB = inputData.getInt("speedLimitKB", 0)
 
         setForeground(createForegroundInfo(0, title))
 
@@ -45,7 +48,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val cleanTitle = title.replace("[^a-zA-Z0-9.-]".toRegex(), "_")
         val timestamp = System.currentTimeMillis()
         val extension = if (category.contains("Audio")) "mp3" else "mp4"
-        
+
         val tempFilePrefix = "temp_$timestamp"
         val finalFile = File(appDir, "${cleanTitle}_$timestamp.$extension")
 
@@ -55,7 +58,15 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // Use a specific path in cache for yt-dlp
             val ytDlpTempFile = File(applicationContext.cacheDir, "$tempFilePrefix.ext")
             request.addOption("-o", ytDlpTempFile.absolutePath)
-            
+            if (speedLimitKB > 0) {
+                request.addOption("-r", "${speedLimitKB}k")
+            }
+            if (playlistMode) {
+                request.addOption("--yes-playlist")
+            } else {
+                request.addOption("--no-playlist")
+            }
+
             if (category.contains("Audio")) {
                 request.addOption("-f", if (formatId != "best") formatId else "bestaudio")
             } else if (category.contains("Video-Only")) {
@@ -87,7 +98,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 val cmd = if (category.contains("Audio")) {
                     "-i \"${downloadedFile.absolutePath}\" -ss $startTime -t $duration -acodec libmp3lame -ab 320k \"${finalFile.absolutePath}\" -y"
                 } else {
-                    "-i \"${downloadedFile.absolutePath}\" -ss $startTime -t $duration -vcodec libx264 -acodec aac -strict experimental \"${finalFile.absolutePath}\" -y"
+                    // Trim for both Video and Video-Only
+                    "-i \"${downloadedFile.absolutePath}\" -ss $startTime -t $duration -c copy \"${finalFile.absolutePath}\" -y"
                 }
                 FFmpegKit.execute(cmd)
                 if (finalFile.exists() && finalFile.length() > 0) {
@@ -101,6 +113,26 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     downloadedFile.delete()
                 } else {
                     robustMove(downloadedFile, finalFile)
+                }
+            }
+
+            if (downloadThumbnail) {
+                try {
+                    val thumbRequest = YoutubeDLRequest(url)
+                    if (!playlistMode) thumbRequest.addOption("--no-playlist")
+                    thumbRequest.addOption("--write-thumbnail")
+                    thumbRequest.addOption("-o", "${finalFile.absolutePath}.%(ext)s")
+                    YoutubeDL.getInstance().execute(thumbRequest)
+                    // Move thumbnail to proper name
+                    val baseName = finalFile.absolutePath
+                    val thumbCandidates = applicationContext.cacheDir.listFiles()?.filter { it.name.startsWith(baseName) } ?: emptyArray()
+                    val thumbExt = thumbCandidates.firstOrNull { it.extension.lowercase() in setOf("jpg", "jpeg", "webp", "png") }
+                    if (thumbExt != null) {
+                        val destThumb = File(appDir, "${cleanTitle}_$timestamp.thumb.${thumbExt.extension.lowercase()}")
+                        thumbExt.copyTo(destThumb, overwrite = true)
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
                 }
             }
 

@@ -307,6 +307,70 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            // Playlist mode toggle
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = state.playlistMode,
+                    onCheckedChange = viewModel::togglePlaylistMode
+                )
+                Text("Playlist Mode (download entire playlist)")
+            }
+
+            // Thumbnail download toggle
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = state.downloadThumbnail,
+                    onCheckedChange = viewModel::toggleThumbnailDownload
+                )
+                Text("Download Thumbnail")
+            }
+
+            // Speed limit input
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Speed Limit (KB/s, 0=unlimited):", style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedTextField(
+                    value = if (state.speedLimitKB == 0) "" else state.speedLimitKB.toString(),
+                    onValueChange = { viewModel.updateSpeedLimit(it.toIntOrNull() ?: 0) },
+                    modifier = Modifier.width(80.dp),
+                    singleLine = true,
+                    shape = RoundedCornerShape(8.dp)
+                )
+            }
+
+            // Queue buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = viewModel::addToQueue,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Add to Queue")
+                }
+                Button(
+                    onClick = viewModel::processQueue,
+                    modifier = Modifier.weight(1f),
+                    enabled = state.downloadQueue.isNotEmpty() && !state.isProcessingQueue
+                ) {
+                    Text(if (state.isProcessingQueue) "Processing..." else "Process Queue (${state.downloadQueue.size})")
+                }
+            }
+
+            // Update check button
+            OutlinedButton(
+                onClick = viewModel::checkForUpdates,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (state.updateMessage.isNotEmpty()) state.updateMessage else "Check for Updates")
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
             // Download Section
             if (state.downloadProgress.isDownloading) {
                 Column(modifier = Modifier.fillMaxWidth()) {

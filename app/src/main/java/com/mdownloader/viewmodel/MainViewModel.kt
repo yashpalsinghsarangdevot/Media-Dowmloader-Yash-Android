@@ -57,7 +57,14 @@ data class LinkAnalyzerState(
     val endTime: String = "00:05:00",
     val downloadProgress: DownloadProgressState = DownloadProgressState(),
     val errorMessage: String? = null,
-    val downloadFinished: Boolean = false
+    val downloadFinished: Boolean = false,
+    val playlistMode: Boolean = false,
+    val downloadThumbnail: Boolean = false,
+    val speedLimitKB: Int = 0,
+    val downloadQueue: List<String> = emptyList(),
+    val isProcessingQueue: Boolean = false,
+    val updateAvailable: Boolean = false,
+    val updateMessage: String = ""
 )
 
 val CATEGORIES = listOf("Video (Full)", "Audio Only (MP3)", "Video-Only (No Sound)")
@@ -229,6 +236,9 @@ class MainViewModel(
             .putBoolean("enableTrimming", state.enableTrimming)
             .putString("startTime", state.startTime)
             .putString("endTime", state.endTime)
+            .putBoolean("playlistMode", state.playlistMode)
+            .putBoolean("downloadThumbnail", state.downloadThumbnail)
+            .putInt("speedLimitKB", state.speedLimitKB)
             .build()
 
         val downloadRequest = OneTimeWorkRequestBuilder<DownloadWorker>()
@@ -299,6 +309,110 @@ class MainViewModel(
     fun clearHistory() {
         viewModelScope.launch {
             repository.clearHistory()
+        }
+    }
+
+    // === NEW FEATURES ===
+
+    fun togglePlaylistMode(enabled: Boolean) {
+        _analyzerState.update { it.copy(playlistMode = enabled) }
+    }
+
+    fun toggleThumbnailDownload(enabled: Boolean) {
+        _analyzerState.update { it.copy(downloadThumbnail = enabled) }
+    }
+
+    fun updateSpeedLimit(kb: Int) {
+        _analyzerState.update { it.copy(speedLimitKB = kb) }
+    }
+
+    fun addToQueue() {
+        val state = _analyzerState.value
+        val details = state.linkDetails ?: return
+        
+        val selectedFormat = details.allFormats.find { 
+            it.note == state.selectedQuality
+        }?.id ?: "best"
+
+        val queueItem = "${details.url}|${details.title}|${state.selectedCategory}|$selectedFormat|${state.enableTrimming}|${state.startTime}|${state.endTime}"
+        
+        _analyzerState.update { 
+            it.copy(downloadQueue = it.downloadQueue + queueItem)
+        }
+    }
+
+    fun processQueue() {
+        val state = _analyzerState.value
+        if (state.downloadQueue.isEmpty()) return
+        if (state.isProcessingQueue) return
+        
+        _analyzerState.update { it.copy(isProcessingQueue = true) }
+        
+        viewModelScope.launch {
+            while (true) {
+                val current = _analyzerState.value
+                if (current.downloadQueue.isEmpty()) {
+                    _analyzerState.update { it.copy(isProcessingQueue = false) }
+                    break
+                }
+                
+                val item = current.downloadQueue.first()
+                val parts = item.split("|")
+                if (parts.size < 7) {
+                    _analyzerState.update { it.copy(downloadQueue = current.downloadQueue.drop(1)) }
+                    continue
+                }
+                
+                val url = parts[0]
+                val title = parts[1]
+                val category = parts[2]
+                val formatId = parts[3]
+                val trimEnabled = parts[4] == "true"
+                val startTime = parts[5]
+                val endTime = parts[6]
+
+                _analyzerState.update { curr ->
+                    curr.copy(
+                        urlInput = url,
+                        linkDetails = curr.linkDetails?.copy(url = url, title = title),
+                        selectedCategory = category,
+                        selectedQuality = formatId,
+                        enableTrimming = trimEnabled,
+                        startTime = startTime,
+                        endTime = endTime,
+                        downloadProgress = DownloadProgressState(isDownloading = false, progress = 0f, speed = "", eta = "")
+                    )
+                }
+                
+                _analyzerState.update { it.copy(downloadQueue = it.downloadQueue.drop(1)) }
+                
+                // Trigger the download
+                startDownload("")
+                
+                // Wait for download to complete
+                viewModelScope.launch {
+                    kotlinx.coroutines.delay(30000) // Wait 30s before checking next (placeholder)
+                    kotlinx.coroutines.delay(30000)
+                }
+            }
+        }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            try {
+                _analyzerState.update { it.copy(updateMessage = "Checking for updates...") }
+                val (updated, message) = com.mdownloader.util.UpdateChecker.checkAndUpdate(
+                    android.app.Application.getInstance()
+                )
+                _analyzerState.update { 
+                    it.copy(updateAvailable = updated, updateMessage = message)
+                }
+            } catch (e: Exception) {
+                _analyzerState.update { 
+                    it.copy(updateMessage = "Update check failed: ${e.message}")
+                }
+            }
         }
     }
 }
