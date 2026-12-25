@@ -1,54 +1,141 @@
 package com.mdownloader.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mdownloader.R
+import com.mdownloader.ui.theme.BorderWhite5
 
 @Composable
 fun ManualScreen() {
+    val uriHandler = LocalUriHandler.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("User Manual", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(16.dp))
-
-        ManualStep(number = 1, title = "Analyze", description = "Paste the video or audio URL into the Link Analyzer text field and press 'ANALYZE LINK'. We will parse the content available on that page.")
-        ManualStep(number = 2, title = "Select Extraction Category", description = "Choose what part of the media you wish to extract. Options include full video with audio, audio-only as MP3, or video without sound.")
-        ManualStep(number = 3, title = "Select Quality", description = "A list of available resolutions or bitrates will populate. Select the desired quality.")
-        ManualStep(number = 4, title = "(Optional) Trim", description = "For Audio downloads, you can enable precision trimming and specify the start and end timestamp in HH:MM:SS format to download only a snippet.")
-        ManualStep(number = 5, title = "Extract & Track", description = "Press 'DOWNLOAD NOW'. You can track progress in real-time. Finished files appear in the Download History tab.")
-
-        Spacer(modifier = Modifier.height(32.dp))
         Text(
-            "Note: Content copyright rules abide. You must only download media that you own or have permission to reproduce.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            "How to Use MDownloader v2.0",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold
         )
+
+        ManualStep(
+            number = 1,
+            title = "Paste or Share Any Link",
+            description = "Tap the paste icon in the Download tab, or tap Share in YouTube, Instagram, TikTok, or X and pick MDownloader."
+        )
+        ManualStep(
+            number = 2,
+            title = "Pick Format & Quality",
+            description = "Choose Video (Full) up to 4K, Audio Only (320kbps MP3), or Video-Only, then select your preferred resolution or bitrate."
+        )
+        ManualStep(
+            number = 3,
+            title = "Fast Trim (Saves Data & Time)",
+            description = "Toggle Fast Trim and enter Start & End times (HH:MM:SS) for Video or Audio. Only the selected section is downloaded — not the full video!"
+        )
+        ManualStep(
+            number = 4,
+            title = "Playlists, Queue & Speed Limit",
+            description = "Open Advanced Options for Playlist Mode, Thumbnail Saver, or a custom KB/s speed limit. Use Add to Queue to batch multiple downloads."
+        )
+        ManualStep(
+            number = 5,
+            title = "Always Up to Date",
+            description = "The extraction engine auto-updates on launch. You can also tap the update icon in the top-right bar anytime if a site changes."
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Creator & Support Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, BorderWhite5)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    "Created by Yashpal Singh Sarangdevot",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "100% free, private, and ad-free. Files save to Downloads/MediaDownloader.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri("https://github.com/yashpalsinghsarangdevot") },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.github_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("GitHub")
+                    }
+                    OutlinedButton(
+                        onClick = { uriHandler.openUri("https://instagram.com/yashhpalsingh_sarangdevot") },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.instagram_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Instagram")
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
 @Composable
 fun ManualStep(number: Int, title: String, description: String) {
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
-        Text(
-            text = "Step $number: $title",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp),
-            color = MaterialTheme.colorScheme.onBackground
-        )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, BorderWhite5)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "$number. $title",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

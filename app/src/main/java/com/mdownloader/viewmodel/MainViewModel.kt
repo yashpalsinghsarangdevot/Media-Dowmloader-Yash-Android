@@ -45,7 +45,8 @@ data class DownloadProgressState(
     val isDownloading: Boolean = false,
     val progress: Float = 0f,
     val speed: String = "",
-    val eta: String = ""
+    val eta: String = "",
+    val stage: String = "Downloading..."
 )
 
 data class LinkAnalyzerState(
@@ -254,16 +255,18 @@ class MainViewModel(
             workManager.getWorkInfoByIdFlow(downloadRequest.id).collect { workInfo ->
                 if (workInfo != null) {
                     val progress = workInfo.progress.getFloat("progress", 0f)
-                    val speed = workInfo.progress.getString("speed") ?: "0 MB/s"
-                    val eta = workInfo.progress.getString("eta") ?: "00:00:00"
+                    val speed = workInfo.progress.getString("speed") ?: ""
+                    val eta = workInfo.progress.getString("eta") ?: "--:--"
+                    val stage = workInfo.progress.getString("stage") ?: "Downloading..."
 
                     _analyzerState.update { curr ->
                         curr.copy(
                             downloadProgress = curr.downloadProgress.copy(
-                                isDownloading = workInfo.state == WorkInfo.State.RUNNING,
+                                isDownloading = workInfo.state == WorkInfo.State.RUNNING || workInfo.state == WorkInfo.State.ENQUEUED,
                                 progress = progress / 100f,
                                 speed = speed,
-                                eta = eta
+                                eta = eta,
+                                stage = stage
                             )
                         )
                     }

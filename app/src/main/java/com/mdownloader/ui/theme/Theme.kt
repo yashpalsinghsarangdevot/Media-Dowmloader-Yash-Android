@@ -1,45 +1,34 @@
 package com.mdownloader.ui.theme
 
-import android.app.Activity
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme =
   darkColorScheme(
     primary = AccentCyan,
-    onPrimary = BackgroundPrimary,
-    secondary = AccentCyan,
-    onSecondary = BackgroundPrimary,
+    onPrimary = Color(0xFF001F24),
+    secondary = AccentCyanLight,
+    onSecondary = Color(0xFF001F24),
     background = BackgroundPrimary,
     onBackground = TextWhite,
     surface = CardBackground,
-    onSurface = TextLightGrey,
-    surfaceVariant = CardBackground,
+    onSurface = TextWhite,
+    surfaceVariant = SurfaceElevated,
     onSurfaceVariant = TextLightGrey,
+    error = ErrorRed,
+    onError = Color.White,
+    errorContainer = Color(0xFF3D1619),
+    onErrorContainer = Color(0xFFFFB4AB),
+    outline = BorderWhite10,
   )
 
 @Composable
 fun MyApplicationTheme(
-  darkTheme: Boolean = true, // Force Dark Theme
-  dynamicColor: Boolean = false, // Disable dynamic colors based on wallpaper
+  darkTheme: Boolean = true,
+  dynamicColor: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme = DarkColorScheme
-
-  // Optional: Set status bar color
-  val view = LocalView.current
-  if (!view.isInEditMode) {
-    SideEffect {
-      val window = (view.context as Activity).window
-      window.statusBarColor = colorScheme.background.toArgb()
-    }
-  }
-
-  MaterialTheme(colorScheme = colorScheme, typography = Typography, content = content)
+  MaterialTheme(colorScheme = DarkColorScheme, typography = Typography, content = content)
 }

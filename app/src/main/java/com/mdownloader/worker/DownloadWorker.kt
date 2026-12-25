@@ -12,6 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.arthenica.ffmpegkit.FFmpegKit
 import com.mdownloader.MediaDownloaderApp
 import com.mdownloader.data.DownloadHistory
 import com.yausername.youtubedl_android.YoutubeDL
@@ -19,14 +20,14 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.nio.channels.FileChannel
-import com.arthenica.ffmpegkit.FFmpegKit
 
 class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val channelId = "download_channel"
     private val notificationId = 101
+
+    private val speedRegex = Regex("""at\s+([\d.]+\s*[KMG]?i?B/s)""", RegexOption.IGNORE_CASE)
 
     override suspend fun doWork(): Result {
         val url = inputData.getString("url") ?: return Result.failure()
@@ -50,7 +51,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val appDir = File(downloadsDir, "MediaDownloader")
         if (!appDir.exists()) appDir.mkdirs()
 
-        val cleanTitle = title.replace("[^a-zA-Z0-9.-]".toRegex(), "_")
+        val cleanTitle = title.replace("[^a-zA-Z0-9._ -]".toRegex(), "_").take(80).trim()
         val timestamp = System.currentTimeMillis()
         val extension = if (category.contains("Audio")) "mp3" else "mp4"
 
@@ -60,11 +61,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return try {
             val request = YoutubeDLRequest(url)
             request.addOption("--no-mtime")
-            // Use a specific path in cache for yt-dlp
-            val ytDlpTempFile = File(applicationContext.cacheDir, "$tempFilePrefix.ext")
+            val ytDlpTempFile = File(applicationContext.cacheDir, "$tempFilePrefix.%(ext)s")
             request.addOption("-o", ytDlpTempFile.absolutePath)
+
             if (speedLimitKB > 0) {
-                request.addOption("-r", "${speedLimitKB}k")
+                request.addOption("-r", "${speedLimitKB}K")
             }
             if (playlistMode) {
                 request.addOption("--yes-playlist")
@@ -72,53 +73,60 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 request.addOption("--no-playlist")
             }
 
+            // Native section download: downloads ONLY the trimmed time range (saves data & time)
+            if (enableTrimming && isValidRange(startTime, endTime)) {
+                request.addOption("--download-sections", "*$startTime-$endTime")
+                request.addOption("--force-keyframes-at-cuts")
+            }
+
             if (category.contains("Audio")) {
-                request.addOption("-f", if (formatId != "best") formatId else "bestaudio")
+                request.addOption("-f", if (formatId != "best") formatId else "bestaudio/best")
             } else if (category.contains("Video-Only")) {
-                request.addOption("-f", if (formatId != "best") formatId else "bestvideo")
+                request.addOption("-f", if (formatId != "best") formatId else "bestvideo/best")
             } else {
                 if (formatId != "best") {
                     request.addOption("-f", "$formatId+bestaudio/best")
                 } else {
                     request.addOption("-f", "bestvideo+bestaudio/best")
                 }
+                request.addOption("--merge-output-format", "mp4")
             }
 
-            YoutubeDL.getInstance().execute(request) { progress, eta, speed ->
+            YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
+                val safeProgress = if (progress < 0f) 0f else progress.coerceIn(0f, 100f)
+                val cleanSpeed = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                val cleanEta = formatEta(etaInSeconds)
+                val stage = when {
+                    line.contains("[Merger]", ignoreCase = true) || line.contains("ffmpeg", ignoreCase = true) -> "Processing..."
+                    safeProgress >= 99.5f -> "Finalizing..."
+                    else -> "Downloading..."
+                }
                 val progressData = workDataOf(
-                    "progress" to progress,
-                    "eta" to eta,
-                    "speed" to speed
+                    "progress" to safeProgress,
+                    "eta" to cleanEta,
+                    "speed" to cleanSpeed,
+                    "stage" to stage
                 )
                 setProgressAsync(progressData)
-                notificationManager.notify(notificationId, createNotification(progress.toInt(), title))
+                notificationManager.notify(notificationId, createNotification(safeProgress.toInt(), title))
             }
 
-            // Find the actual file downloaded
-            val downloadedFile = applicationContext.cacheDir.listFiles()?.find { it.name.startsWith(tempFilePrefix) }
-                ?: ytDlpTempFile
+            // Find the actual downloaded file in cacheDir
+            val downloadedFile = applicationContext.cacheDir.listFiles()
+                ?.filter { it.name.startsWith(tempFilePrefix) && !it.name.endsWith(".part") }
+                ?.maxByOrNull { it.length() }
+                ?: throw IllegalStateException("Downloaded file not found")
 
-            if (enableTrimming) {
-                val duration = calculateDuration(startTime, endTime)
-                val cmd = if (category.contains("Audio")) {
-                    "-i \"${downloadedFile.absolutePath}\" -ss $startTime -t $duration -acodec libmp3lame -ab 320k \"${finalFile.absolutePath}\" -y"
-                } else {
-                    // Trim for both Video and Video-Only
-                    "-i \"${downloadedFile.absolutePath}\" -ss $startTime -t $duration -c copy \"${finalFile.absolutePath}\" -y"
-                }
-                FFmpegKit.execute(cmd)
+            if (category.contains("Audio")) {
+                setProgressAsync(workDataOf("progress" to 98f, "eta" to "", "speed" to "", "stage" to "Converting to MP3..."))
+                FFmpegKit.execute("-i \"${downloadedFile.absolutePath}\" -vn -acodec libmp3lame -ab 320k \"${finalFile.absolutePath}\" -y")
                 if (finalFile.exists() && finalFile.length() > 0) {
                     downloadedFile.delete()
                 } else {
                     robustMove(downloadedFile, finalFile)
                 }
             } else {
-                if (category.contains("Audio")) {
-                    FFmpegKit.execute("-i \"${downloadedFile.absolutePath}\" -acodec libmp3lame -ab 320k \"${finalFile.absolutePath}\" -y")
-                    downloadedFile.delete()
-                } else {
-                    robustMove(downloadedFile, finalFile)
-                }
+                robustMove(downloadedFile, finalFile)
             }
 
             if (downloadThumbnail) {
@@ -149,15 +157,48 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             Result.success()
         } catch (e: Exception) {
             e.printStackTrace()
-            val history = DownloadHistory(title = title, category = category, status = "Failed: ${e.message}", savePath = "", url = url)
+            val history = DownloadHistory(
+                title = title,
+                category = category,
+                status = "Failed: ${e.message?.take(80) ?: "Unknown error"}",
+                savePath = "",
+                url = url
+            )
             (applicationContext as MediaDownloaderApp).repository.insert(history)
             Result.failure()
         }
     }
 
+    private fun isValidRange(start: String, end: String): Boolean {
+        return try {
+            val s = parseSeconds(start)
+            val e = parseSeconds(end)
+            e > s
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun parseSeconds(time: String): Int {
+        val parts = time.trim().split(":").map { it.toInt() }
+        return when (parts.size) {
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            2 -> parts[0] * 60 + parts[1]
+            1 -> parts[0]
+            else -> 0
+        }
+    }
+
+    private fun formatEta(seconds: Long): String {
+        if (seconds <= 0L) return "--:--"
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+    }
+
     private fun robustMove(source: File, dest: File) {
         if (!source.renameTo(dest)) {
-            // Manual copy if rename fails
             FileInputStream(source).use { input ->
                 FileOutputStream(dest).use { output ->
                     val sourceChannel = input.channel
@@ -166,23 +207,6 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 }
             }
             source.delete()
-        }
-    }
-
-    private fun calculateDuration(start: String, end: String): String {
-        try {
-            val startParts = start.split(":").map { it.toInt() }
-            val endParts = end.split(":").map { it.toInt() }
-            val startSeconds = startParts[0] * 3600 + startParts[1] * 60 + startParts[2]
-            val endSeconds = endParts[0] * 3600 + endParts[1] * 60 + endParts[2]
-            val durationSeconds = endSeconds - startSeconds
-            if (durationSeconds <= 0) return "00:00:30"
-            val h = durationSeconds / 3600
-            val m = (durationSeconds % 3600) / 60
-            val s = durationSeconds % 60
-            return String.format("%02d:%02d:%02d", h, m, s)
-        } catch (e: Exception) {
-            return "00:01:00"
         }
     }
 
