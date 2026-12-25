@@ -31,11 +31,11 @@ class MediaDownloaderApp : Application() {
             applicationScope.launch {
                 try {
                     YoutubeDL.getInstance().updateYoutubeDL(this@MediaDownloaderApp, YoutubeDL.UpdateChannel._STABLE)
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     e.printStackTrace()
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             e.printStackTrace()
         }
     }

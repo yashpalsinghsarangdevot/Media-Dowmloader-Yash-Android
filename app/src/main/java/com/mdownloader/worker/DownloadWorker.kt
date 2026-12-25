@@ -3,6 +3,7 @@ package com.mdownloader.worker
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
@@ -39,7 +40,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val downloadThumbnail = inputData.getBoolean("downloadThumbnail", false)
         val speedLimitKB = inputData.getInt("speedLimitKB", 0)
 
-        setForeground(createForegroundInfo(0, title))
+        try {
+            setForeground(createForegroundInfo(0, title))
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
 
         val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val appDir = File(downloadsDir, "MediaDownloader")
@@ -186,7 +191,12 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val channel = NotificationChannel(channelId, "Downloads", NotificationManager.IMPORTANCE_LOW)
             notificationManager.createNotificationChannel(channel)
         }
-        return ForegroundInfo(notificationId, createNotification(progress, title))
+        val notification = createNotification(progress, title)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(notificationId, notification)
+        }
     }
 
     private fun createNotification(progress: Int, title: String) = NotificationCompat.Builder(applicationContext, channelId)
