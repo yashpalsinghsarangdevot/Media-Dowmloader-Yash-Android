@@ -83,7 +83,7 @@
 
 ## 🖥️ Windows PC App
 
-Looking for the desktop version with **4K/8K downloads, Spotify playlist support, keyboard shortcuts, and a portable `.exe`**?
+Looking for the desktop version with **4K/8K downloads, Spotify playlist support, keyboard shortcuts, and a one-click Windows installer**?
 
 👉 **[Get Media Downloader for Windows PC](https://github.com/yashpalsinghsarangdevot/Media-Downloader-by-Yash)**
 
