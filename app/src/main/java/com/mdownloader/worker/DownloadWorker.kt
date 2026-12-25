@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -57,6 +58,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
         val tempFilePrefix = "temp_$timestamp"
         val finalFile = File(appDir, "${cleanTitle}_$timestamp.$extension")
+
+        // Keep CPU awake so downloads never pause/drop if the user turns off the screen
+        val powerManager = applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MDownloader::DownloadWakeLock")
+        try {
+            wakeLock?.acquire(60 * 60 * 1000L) // up to 1 hour safety cap
+        } catch (_: Exception) {}
 
         return try {
             val request = YoutubeDLRequest(url)
@@ -166,6 +174,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             )
             (applicationContext as MediaDownloaderApp).repository.insert(history)
             Result.failure()
+        } finally {
+            try {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            } catch (_: Exception) {}
         }
     }
 

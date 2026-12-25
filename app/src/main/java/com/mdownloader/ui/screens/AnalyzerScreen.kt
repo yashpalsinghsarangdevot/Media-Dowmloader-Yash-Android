@@ -31,6 +31,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.mdownloader.ui.theme.BorderWhite10
@@ -47,6 +49,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -62,7 +65,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                 OutlinedTextField(
                     value = state.urlInput,
                     onValueChange = viewModel::updateUrl,
-                    label = { Text("Paste Video or Audio URL") },
+                    label = { Text("Paste Video or Audio URL", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = {
                         Icon(
                             Icons.Outlined.Link,
@@ -121,11 +124,11 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("ANALYZING...", fontWeight = FontWeight.Bold)
+                        Text("ANALYZING...", fontWeight = FontWeight.Bold, maxLines = 1)
                     } else {
                         Icon(Icons.Default.Search, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("ANALYZE LINK", fontWeight = FontWeight.Bold)
+                        Text("ANALYZE LINK", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -232,7 +235,8 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                         details.duration,
                         color = Color.White,
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                 }
             }
@@ -243,7 +247,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
             OutlinedTextField(
                 value = details.title,
                 onValueChange = viewModel::updateTitle,
-                label = { Text("File Title") },
+                label = { Text("File Title", maxLines = 1) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -257,97 +261,49 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Category & Quality Side-by-Side
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Category Selector
-                var categoryExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = categoryExpanded,
-                    onExpandedChange = { categoryExpanded = !categoryExpanded },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        readOnly = true,
-                        value = state.selectedCategory,
-                        onValueChange = { },
-                        label = { Text("Format") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
-                            .fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedBorderColor = BorderWhite10,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                    ExposedDropdownMenu(
-                        expanded = categoryExpanded,
-                        onDismissRequest = { categoryExpanded = false }
+            // Responsive Format & Quality Pickers (stacked on narrow/high-DPI phones, side-by-side on wide screens)
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isWide = maxWidth >= 420.dp
+                if (isWide) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        CATEGORIES.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category) },
-                                onClick = {
-                                    viewModel.updateCategory(category)
-                                    categoryExpanded = false
-                                }
-                            )
-                        }
+                        FormatDropdown(
+                            selectedCategory = state.selectedCategory,
+                            onSelect = viewModel::updateCategory,
+                            modifier = Modifier.weight(1f)
+                        )
+                        QualityDropdown(
+                            selectedQuality = state.selectedQuality,
+                            qualities = details.qualities,
+                            onSelect = viewModel::updateQuality,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                }
-
-                // Quality Selector
-                var qualityExpanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = qualityExpanded,
-                    onExpandedChange = { qualityExpanded = !qualityExpanded },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        readOnly = true,
-                        value = state.selectedQuality,
-                        onValueChange = { },
-                        label = { Text("Quality") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = qualityExpanded) },
-                        modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
-                            .fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedBorderColor = BorderWhite10,
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                    ExposedDropdownMenu(
-                        expanded = qualityExpanded,
-                        onDismissRequest = { qualityExpanded = false }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        details.qualities.forEach { quality ->
-                            DropdownMenuItem(
-                                text = { Text(quality) },
-                                onClick = {
-                                    viewModel.updateQuality(quality)
-                                    qualityExpanded = false
-                                }
-                            )
-                        }
+                        FormatDropdown(
+                            selectedCategory = state.selectedCategory,
+                            onSelect = viewModel::updateCategory,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        QualityDropdown(
+                            selectedQuality = state.selectedQuality,
+                            qualities = details.qualities,
+                            onSelect = viewModel::updateQuality,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Fast Section Trimming Card (Video & Audio)
+            // Fast Section Trimming Card (Video & Audio) with Slider + Fixed-Colon HH:MM:SS Boxes
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(14.dp),
@@ -358,26 +314,32 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.toggleTrimming(!state.enableTrimming) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.ContentCut,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
+                        Icon(
+                            Icons.Default.ContentCut,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Fast Trim (Video & Audio)",
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text("Fast Trim (Video & Audio)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    "Downloads only your selected clip — saves data",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                "Downloads only your selected clip — saves data",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(
                             checked = state.enableTrimming,
                             onCheckedChange = viewModel::toggleTrimming
@@ -385,29 +347,40 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                     }
 
                     AnimatedVisibility(visible = state.enableTrimming) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OutlinedTextField(
-                                value = state.startTime,
-                                onValueChange = viewModel::updateStartTime,
-                                label = { Text("Start (HH:MM:SS)") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(12.dp)
+                            // Visual RangeSlider when total duration is known
+                            val totalSec = details.durationSeconds
+                            if (totalSec > 1) {
+                                val startSec = parseTimeToSeconds(state.startTime).coerceIn(0, totalSec - 1)
+                                val endSec = parseTimeToSeconds(state.endTime).coerceIn(startSec + 1, totalSec)
+                                RangeSlider(
+                                    value = startSec.toFloat()..endSec.toFloat(),
+                                    onValueChange = { range ->
+                                        val s = range.start.toInt().coerceIn(0, totalSec - 1)
+                                        val e = range.endInclusive.toInt().coerceIn(s + 1, totalSec)
+                                        viewModel.updateStartTime(formatSecondsToHHMMSS(s))
+                                        viewModel.updateEndTime(formatSecondsToHHMMSS(e))
+                                    },
+                                    valueRange = 0f..totalSec.toFloat(),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            // Fixed-colon HH : MM : SS inputs (impossible to accidentally delete ':')
+                            TimeSegmentPicker(
+                                label = "Start Time",
+                                timeValue = state.startTime,
+                                onTimeChange = viewModel::updateStartTime
                             )
-                            OutlinedTextField(
-                                value = state.endTime,
-                                onValueChange = viewModel::updateEndTime,
-                                label = { Text("End (HH:MM:SS)") },
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                shape = RoundedCornerShape(12.dp)
+                            TimeSegmentPicker(
+                                label = "End Time",
+                                timeValue = state.endTime,
+                                onTimeChange = viewModel::updateEndTime
                             )
                         }
                     }
@@ -428,23 +401,23 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                             .fillMaxWidth()
                             .clickable { showAdvanced = !showAdvanced }
                             .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "Advanced Options",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Advanced Options",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                         Icon(
                             if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = "Toggle Advanced Options"
@@ -455,10 +428,13 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                         Column(modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Playlist Mode", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Playlist Mode",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Checkbox(
                                     checked = state.playlistMode,
                                     onCheckedChange = viewModel::togglePlaylistMode
@@ -466,10 +442,13 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Save Thumbnail", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Save Thumbnail",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Checkbox(
                                     checked = state.downloadThumbnail,
                                     onCheckedChange = viewModel::toggleThumbnailDownload
@@ -477,15 +456,21 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Speed Limit (KB/s, 0=Max)", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "Speed Limit (KB/s, 0=Max)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 OutlinedTextField(
                                     value = if (state.speedLimitKB == 0) "" else state.speedLimitKB.toString(),
-                                    onValueChange = { viewModel.updateSpeedLimit(it.toIntOrNull() ?: 0) },
+                                    onValueChange = { viewModel.updateSpeedLimit(it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0) },
                                     placeholder = { Text("0") },
-                                    modifier = Modifier.width(90.dp),
+                                    modifier = Modifier.width(88.dp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     shape = RoundedCornerShape(10.dp)
@@ -515,12 +500,17 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 text = state.downloadProgress.stage,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "${(state.downloadProgress.progress * 100).toInt()}%",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
 
@@ -540,7 +530,6 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val metaText = buildString {
@@ -554,13 +543,17 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                             Text(
                                 text = metaText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             TextButton(
                                 onClick = viewModel::cancelDownload,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
-                                Text("CANCEL", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                                Text("CANCEL", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -579,7 +572,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("DOWNLOAD NOW", fontWeight = FontWeight.Bold)
+                    Text("DOWNLOAD NOW", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -597,7 +590,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                     ) {
                         Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Add to Queue")
+                        Text("Add to Queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (state.downloadQueue.isNotEmpty() || state.isProcessingQueue) {
                         FilledTonalButton(
@@ -607,8 +600,10 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                             enabled = state.downloadQueue.isNotEmpty() && !state.isProcessingQueue
                         ) {
                             Text(
-                                if (state.isProcessingQueue) "Running..." else "Start Queue (${state.downloadQueue.size})",
-                                fontWeight = FontWeight.SemiBold
+                                if (state.isProcessingQueue) "Running..." else "Queue (${state.downloadQueue.size})",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -616,4 +611,209 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FormatDropdown(
+    selectedCategory: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            readOnly = true,
+            value = selectedCategory,
+            onValueChange = {},
+            label = { Text("Format", maxLines = 1) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                .fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedBorderColor = BorderWhite10,
+                focusedBorderColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            CATEGORIES.forEach { category ->
+                DropdownMenuItem(
+                    text = { Text(category) },
+                    onClick = {
+                        onSelect(category)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QualityDropdown(
+    selectedQuality: String,
+    qualities: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            readOnly = true,
+            value = selectedQuality,
+            onValueChange = {},
+            label = { Text("Quality", maxLines = 1) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true)
+                .fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedBorderColor = BorderWhite10,
+                focusedBorderColor = MaterialTheme.colorScheme.primary
+            )
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            qualities.forEach { quality ->
+                DropdownMenuItem(
+                    text = { Text(quality) },
+                    onClick = {
+                        onSelect(quality)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeSegmentPicker(
+    label: String,
+    timeValue: String,
+    onTimeChange: (String) -> Unit
+) {
+    val parts = remember(timeValue) { splitTimeParts(timeValue) }
+    var hText by remember(timeValue) { mutableStateOf(parts.first) }
+    var mText by remember(timeValue) { mutableStateOf(parts.second) }
+    var sText by remember(timeValue) { mutableStateOf(parts.third) }
+
+    fun emitUpdated(h: String, m: String, s: String) {
+        val hh = (h.toIntOrNull() ?: 0).coerceIn(0, 99)
+        val mm = (m.toIntOrNull() ?: 0).coerceIn(0, 59)
+        val ss = (s.toIntOrNull() ?: 0).coerceIn(0, 59)
+        onTimeChange(String.format("%02d:%02d:%02d", hh, mm, ss))
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            TimeDigitBox(
+                value = hText,
+                hint = "HH",
+                onValueChange = { raw ->
+                    val clean = raw.filter { it.isDigit() }.take(2)
+                    hText = clean
+                    emitUpdated(clean, mText, sText)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Text(":", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            TimeDigitBox(
+                value = mText,
+                hint = "MM",
+                onValueChange = { raw ->
+                    val clean = raw.filter { it.isDigit() }.take(2)
+                    mText = clean
+                    emitUpdated(hText, clean, sText)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Text(":", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            TimeDigitBox(
+                value = sText,
+                hint = "SS",
+                onValueChange = { raw ->
+                    val clean = raw.filter { it.isDigit() }.take(2)
+                    sText = clean
+                    emitUpdated(hText, mText, clean)
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TimeDigitBox(
+    value: String,
+    hint: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(hint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+        singleLine = true,
+        textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+    )
+}
+
+private fun splitTimeParts(time: String): Triple<String, String, String> {
+    val nums = time.trim().split(":").map { it.filter { c -> c.isDigit() } }
+    return when (nums.size) {
+        3 -> Triple(nums[0].padStart(2, '0').takeLast(2), nums[1].padStart(2, '0').takeLast(2), nums[2].padStart(2, '0').takeLast(2))
+        2 -> Triple("00", nums[0].padStart(2, '0').takeLast(2), nums[1].padStart(2, '0').takeLast(2))
+        1 -> Triple("00", "00", nums[0].padStart(2, '0').takeLast(2))
+        else -> Triple("00", "00", "00")
+    }
+}
+
+private fun parseTimeToSeconds(time: String): Int {
+    val (h, m, s) = splitTimeParts(time)
+    return (h.toIntOrNull() ?: 0) * 3600 + (m.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0)
+}
+
+private fun formatSecondsToHHMMSS(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val h = safe / 3600
+    val m = (safe % 3600) / 60
+    val s = safe % 60
+    return String.format("%02d:%02d:%02d", h, m, s)
 }

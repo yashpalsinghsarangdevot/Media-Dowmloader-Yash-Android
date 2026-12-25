@@ -37,6 +37,7 @@ data class LinkDetails(
     val title: String,
     val thumbnailUrl: String,
     val duration: String,
+    val durationSeconds: Int = 0,
     val allFormats: List<FormatDetail>,
     val qualities: List<String> = emptyList()
 )
@@ -109,6 +110,7 @@ class MainViewModel(
                     title = videoInfo.title ?: "Unknown Video",
                     thumbnailUrl = videoInfo.thumbnail ?: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?q=80&w=1000&auto=format&fit=crop",
                     duration = formatDuration(videoInfo.duration),
+                    durationSeconds = videoInfo.duration.coerceAtLeast(0),
                     allFormats = videoInfo.formats?.map { format ->
                         FormatDetail(
                             id = format.formatId ?: "",

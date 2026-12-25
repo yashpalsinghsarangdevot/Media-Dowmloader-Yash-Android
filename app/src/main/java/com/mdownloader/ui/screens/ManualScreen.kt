@@ -82,9 +82,13 @@ fun ManualScreen() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedButton(
                         onClick = { uriHandler.openUri("https://github.com/yashpalsinghsarangdevot") },
+                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Image(
@@ -93,10 +97,11 @@ fun ManualScreen() {
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("GitHub")
+                        Text("GitHub", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { uriHandler.openUri("https://instagram.com/yashhpalsingh_sarangdevot") },
+                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Image(
@@ -105,7 +110,7 @@ fun ManualScreen() {
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Instagram")
+                        Text("Instagram", maxLines = 1)
                     }
                 }
             }
