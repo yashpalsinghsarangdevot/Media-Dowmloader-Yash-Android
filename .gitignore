@@ -19,3 +19,6 @@ debug.keystore
 
 *.apk
 app/release/
+
+# Private developer docs
+PRIVATE_README.md
