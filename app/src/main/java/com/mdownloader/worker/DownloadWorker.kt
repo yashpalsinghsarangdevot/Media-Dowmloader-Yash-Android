@@ -28,7 +28,13 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private val channelId = "download_channel"
     private val notificationId = 101
 
+    private val ansiRegex = Regex("""\u001B\[[;\d]*m""")
     private val speedRegex = Regex("""at\s+([\d.]+\s*[KMG]?i?B/s)""", RegexOption.IGNORE_CASE)
+    private val etaRegex = Regex("""ETA\s+(\d+:\d+(?::\d+)?)""", RegexOption.IGNORE_CASE)
+    private val sizeRegex = Regex("""of\s+~?([\d.]+\s*[KMG]?i?B)""", RegexOption.IGNORE_CASE)
+    private val ffmpegTimeRegex = Regex("""time=(\d+):(\d+):(\d+)""")
+    private val ffmpegSizeRegex = Regex("""size=\s*([\d.]+\s*[KMG]?i?B)""", RegexOption.IGNORE_CASE)
+    private val ffmpegSpeedRegex = Regex("""speed=\s*([\d.]+x)""", RegexOption.IGNORE_CASE)
 
     override suspend fun doWork(): Result {
         val url = inputData.getString("url") ?: return Result.failure()
@@ -100,23 +106,58 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 request.addOption("--merge-output-format", "mp4")
             }
 
-            YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, line ->
-                val safeProgress = if (progress < 0f) 0f else progress.coerceIn(0f, 100f)
-                val cleanSpeed = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
-                val cleanEta = formatEta(etaInSeconds)
-                val stage = when {
-                    line.contains("[Merger]", ignoreCase = true) || line.contains("ffmpeg", ignoreCase = true) -> "Processing..."
-                    safeProgress >= 99.5f -> "Finalizing..."
-                    else -> "Downloading..."
+            val trimDurationSec = if (enableTrimming && isValidRange(startTime, endTime)) {
+                (parseSeconds(endTime) - parseSeconds(startTime)).coerceAtLeast(1)
+            } else 0
+
+            YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, rawLine ->
+                val line = ansiRegex.replace(rawLine, "")
+                val ffTime = ffmpegTimeRegex.find(line)
+
+                val computedProgress: Float
+                val cleanSpeed: String
+                val cleanEta: String
+                val stage: String
+
+                if (ffTime != null && trimDurationSec > 0) {
+                    val curSec = (ffTime.groupValues[1].toIntOrNull() ?: 0) * 3600 +
+                        (ffTime.groupValues[2].toIntOrNull() ?: 0) * 60 +
+                        (ffTime.groupValues[3].toIntOrNull() ?: 0)
+                    computedProgress = ((curSec.toFloat() / trimDurationSec.toFloat()) * 100f).coerceIn(0f, 99f)
+                    val ffSize = ffmpegSizeRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                    val ffSpd = ffmpegSpeedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                    cleanSpeed = listOf(ffSize, ffSpd).filter { it.isNotBlank() }.joinToString(" • ")
+                    val remSec = (trimDurationSec - curSec).coerceAtLeast(0).toLong()
+                    cleanEta = formatEta(remSec)
+                    stage = "Fast Trimming..."
+                } else {
+                    computedProgress = if (progress < 0f) -1f else progress.coerceIn(0f, 100f)
+                    val spd = speedRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                    val sz = sizeRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                    cleanSpeed = listOf(sz, spd).filter { it.isNotBlank() }.joinToString(" • ")
+                    cleanEta = if (etaInSeconds > 0L) {
+                        formatEta(etaInSeconds)
+                    } else {
+                        etaRegex.find(line)?.groupValues?.getOrNull(1) ?: ""
+                    }
+                    stage = when {
+                        line.contains("[Merger]", ignoreCase = true) -> "Merging Video & Audio..."
+                        line.contains("ffmpeg", ignoreCase = true) -> "Processing..."
+                        computedProgress >= 99.5f -> "Finalizing..."
+                        computedProgress < 0f -> "Connecting..."
+                        else -> "Downloading..."
+                    }
                 }
+
                 val progressData = workDataOf(
-                    "progress" to safeProgress,
+                    "progress" to computedProgress,
                     "eta" to cleanEta,
                     "speed" to cleanSpeed,
                     "stage" to stage
                 )
                 setProgressAsync(progressData)
-                notificationManager.notify(notificationId, createNotification(safeProgress.toInt(), title))
+                val notifProg = if (computedProgress < 0f) 0 else computedProgress.toInt()
+                notificationManager.notify(notificationId, createNotification(notifProg, title))
             }
 
             // Find the actual downloaded file in cacheDir

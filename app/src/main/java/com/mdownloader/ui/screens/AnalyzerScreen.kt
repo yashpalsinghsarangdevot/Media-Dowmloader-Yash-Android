@@ -506,25 +506,38 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${(state.downloadProgress.progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            if (state.downloadProgress.progress >= 0f) {
+                                Text(
+                                    text = "${(state.downloadProgress.progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
-                        LinearProgressIndicator(
-                            progress = { state.downloadProgress.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = BorderWhite10
-                        )
+                        if (state.downloadProgress.progress < 0f) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = BorderWhite10
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { state.downloadProgress.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp)),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = BorderWhite10
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
 
@@ -538,7 +551,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                     if (isNotEmpty()) append("  •  ")
                                     append("ETA ${state.downloadProgress.eta}")
                                 }
-                            }.ifBlank { "Preparing stream..." }
+                            }.ifBlank { "Starting download..." }
 
                             Text(
                                 text = metaText,

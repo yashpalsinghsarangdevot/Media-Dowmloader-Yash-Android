@@ -256,16 +256,16 @@ class MainViewModel(
         viewModelScope.launch {
             workManager.getWorkInfoByIdFlow(downloadRequest.id).collect { workInfo ->
                 if (workInfo != null) {
-                    val progress = workInfo.progress.getFloat("progress", 0f)
+                    val rawProgress = workInfo.progress.getFloat("progress", -1f)
                     val speed = workInfo.progress.getString("speed") ?: ""
-                    val eta = workInfo.progress.getString("eta") ?: "--:--"
-                    val stage = workInfo.progress.getString("stage") ?: "Downloading..."
+                    val eta = workInfo.progress.getString("eta") ?: ""
+                    val stage = workInfo.progress.getString("stage") ?: "Connecting..."
 
                     _analyzerState.update { curr ->
                         curr.copy(
                             downloadProgress = curr.downloadProgress.copy(
                                 isDownloading = workInfo.state == WorkInfo.State.RUNNING || workInfo.state == WorkInfo.State.ENQUEUED,
-                                progress = progress / 100f,
+                                progress = if (rawProgress < 0f) -1f else rawProgress / 100f,
                                 speed = speed,
                                 eta = eta,
                                 stage = stage

@@ -137,7 +137,7 @@ fun MainScreen(viewModel: MainViewModel) {
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = "v2.0",
+                                        text = "v2.1",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
