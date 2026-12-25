@@ -20,5 +20,10 @@ debug.keystore
 *.apk
 app/release/
 
+# Signing keys (NEVER commit)
+*.jks
+*.keystore
+keystore_base64.txt
+
 # Private developer docs
 PRIVATE_README.md
