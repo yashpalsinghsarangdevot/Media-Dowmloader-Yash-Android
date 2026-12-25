@@ -1,5 +1,6 @@
 package com.mdownloader.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.Data
@@ -12,15 +13,16 @@ import com.mdownloader.worker.DownloadWorker
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 data class FormatDetail(
     val id: String,
@@ -219,9 +221,9 @@ class MainViewModel(
         _analyzerState.update { it.copy(endTime = time) }
     }
 
-    fun startDownload(savePath: String) {
+    fun startDownload(savePath: String): UUID? {
         val state = _analyzerState.value
-        val details = state.linkDetails ?: return
+        val details = state.linkDetails ?: return null
         
         // Find format ID
         val selectedFormat = details.allFormats.find { 
@@ -277,6 +279,7 @@ class MainViewModel(
                 }
             }
         }
+        return downloadRequest.id
     }
 
     fun retryDownload(url: String) {
@@ -386,25 +389,22 @@ class MainViewModel(
                 
                 _analyzerState.update { it.copy(downloadQueue = it.downloadQueue.drop(1)) }
                 
-                // Trigger the download
-                startDownload("")
-                
-                // Wait for download to complete
-                viewModelScope.launch {
-                    kotlinx.coroutines.delay(30000) // Wait 30s before checking next (placeholder)
-                    kotlinx.coroutines.delay(30000)
+                // Trigger the download and await completion before moving to next item
+                val requestId = startDownload("")
+                if (requestId != null) {
+                    workManager.getWorkInfoByIdFlow(requestId).first { workInfo ->
+                        workInfo != null && workInfo.state.isFinished
+                    }
                 }
             }
         }
     }
 
-    fun checkForUpdates() {
+    fun checkForUpdates(context: Context) {
         viewModelScope.launch {
             try {
                 _analyzerState.update { it.copy(updateMessage = "Checking for updates...") }
-                val (updated, message) = com.mdownloader.util.UpdateChecker.checkAndUpdate(
-                    android.app.Application.getInstance()
-                )
+                val (updated, message) = com.mdownloader.util.UpdateChecker.checkAndUpdate(context)
                 _analyzerState.update { 
                     it.copy(updateAvailable = updated, updateMessage = message)
                 }

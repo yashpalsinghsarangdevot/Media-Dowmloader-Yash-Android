@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -125,6 +126,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
 @Composable
 fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
     val details = state.linkDetails!!
+    val context = LocalContext.current
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -257,51 +259,49 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Precision Trimming (Only for Audio)
-            if (state.selectedCategory.contains("Audio")) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = state.enableTrimming,
-                        onCheckedChange = viewModel::toggleTrimming
-                    )
-                    Text("Enable Precision Trimming")
-                }
+            // Precision Trimming (Video & Audio)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = state.enableTrimming,
+                    onCheckedChange = viewModel::toggleTrimming
+                )
+                Text("Enable Precision Trimming")
+            }
 
-                if (state.enableTrimming) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        OutlinedTextField(
-                            value = state.startTime,
-                            onValueChange = viewModel::updateStartTime,
-                            label = { Text("Start Time") },
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedBorderColor = com.mdownloader.ui.theme.BorderWhite10,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary
-                            )
+            if (state.enableTrimming) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    OutlinedTextField(
+                        value = state.startTime,
+                        onValueChange = viewModel::updateStartTime,
+                        label = { Text("Start Time") },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedBorderColor = com.mdownloader.ui.theme.BorderWhite10,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary
                         )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        OutlinedTextField(
-                            value = state.endTime,
-                            onValueChange = viewModel::updateEndTime,
-                            label = { Text("End Time") },
-                            modifier = Modifier.weight(1f),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedBorderColor = com.mdownloader.ui.theme.BorderWhite10,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary
-                            )
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    OutlinedTextField(
+                        value = state.endTime,
+                        onValueChange = viewModel::updateEndTime,
+                        label = { Text("End Time") },
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedBorderColor = com.mdownloader.ui.theme.BorderWhite10,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary
                         )
-                    }
+                    )
                 }
             }
 
@@ -363,7 +363,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             // Update check button
             OutlinedButton(
-                onClick = viewModel::checkForUpdates,
+                onClick = { viewModel.checkForUpdates(context) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(if (state.updateMessage.isNotEmpty()) state.updateMessage else "Check for Updates")

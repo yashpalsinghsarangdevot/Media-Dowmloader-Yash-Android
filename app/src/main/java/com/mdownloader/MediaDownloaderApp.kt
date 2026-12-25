@@ -5,7 +5,6 @@ import androidx.room.Room
 import com.mdownloader.data.AppDatabase
 import com.mdownloader.data.DownloadRepository
 import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.UpdateChannel
 import com.yausername.ffmpeg.FFmpeg
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +30,7 @@ class MediaDownloaderApp : Application() {
             // Periodically update youtube-dl binary to stay compatible with YouTube changes
             applicationScope.launch {
                 try {
-                    YoutubeDL.getInstance().updateYoutubeDL(this@MediaDownloaderApp, UpdateChannel.STABLE)
+                    YoutubeDL.getInstance().updateYoutubeDL(this@MediaDownloaderApp, YoutubeDL.UpdateChannel._STABLE)
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }

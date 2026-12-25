@@ -120,17 +120,11 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 try {
                     val thumbRequest = YoutubeDLRequest(url)
                     if (!playlistMode) thumbRequest.addOption("--no-playlist")
+                    thumbRequest.addOption("--skip-download")
                     thumbRequest.addOption("--write-thumbnail")
-                    thumbRequest.addOption("-o", "${finalFile.absolutePath}.%(ext)s")
+                    val thumbPrefix = "${cleanTitle}_${timestamp}_thumb"
+                    thumbRequest.addOption("-o", File(appDir, "$thumbPrefix.%(ext)s").absolutePath)
                     YoutubeDL.getInstance().execute(thumbRequest)
-                    // Move thumbnail to proper name
-                    val baseName = finalFile.absolutePath
-                    val thumbCandidates = applicationContext.cacheDir.listFiles()?.filter { it.name.startsWith(baseName) } ?: emptyArray()
-                    val thumbExt = thumbCandidates.firstOrNull { it.extension.lowercase() in setOf("jpg", "jpeg", "webp", "png") }
-                    if (thumbExt != null) {
-                        val destThumb = File(appDir, "${cleanTitle}_$timestamp.thumb.${thumbExt.extension.lowercase()}")
-                        thumbExt.copyTo(destThumb, overwrite = true)
-                    }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
