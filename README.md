@@ -31,9 +31,9 @@
 
 ## 📥 Download & Install
 
-1. Open the **[Releases](https://github.com/yashpalsinghsarangdevot/Media-Dowmloader-Yash-Android/releases)** page (or the latest green run in the **Actions** tab → `debug-apk`).
-2. Download the `.apk` file onto your Android phone.
-3. Tap the downloaded APK in your **Files** app.
+1. Go to the **[Latest Release](https://github.com/yashpalsinghsarangdevot/Media-Dowmloader-Yash-Android/releases/latest)** page.
+2. Download the signed **`app-release.apk`** directly onto your Android phone (~74 MB, works on all modern 64-bit Android devices).
+3. Tap `app-release.apk` in your **Files** app.
 4. If prompted, allow **Install from unknown sources** → tap **Install**.
 5. Grant **Storage** and **Notification** permissions when asked so files save to your gallery and show live download progress.
 
