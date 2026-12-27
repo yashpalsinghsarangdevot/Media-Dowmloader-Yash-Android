@@ -8,18 +8,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mdownloader.BuildConfig
 import com.mdownloader.R
-import com.mdownloader.ui.theme.BorderWhite5
+import com.mdownloader.ui.theme.LocalExtendedColors
 
 @Composable
 fun ManualScreen() {
     val uriHandler = LocalUriHandler.current
+    val extendedColors = LocalExtendedColors.current
 
     Column(
         modifier = Modifier
@@ -29,9 +31,10 @@ fun ManualScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            "How to Use MDownloader v2.0",
+            "How to Use MDownloader v${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
         )
 
         ManualStep(
@@ -42,7 +45,7 @@ fun ManualScreen() {
         ManualStep(
             number = 2,
             title = "Pick Format & Quality",
-            description = "Choose Video (Full) up to 4K, Audio Only (320kbps MP3), or Video-Only, then select your preferred resolution or bitrate."
+            description = "Choose Video (Full) up to 4K, Audio Only (320/192/128 kbps MP3), or Video-Only, then select your preferred resolution or bitrate."
         )
         ManualStep(
             number = 3,
@@ -57,7 +60,7 @@ fun ManualScreen() {
         ManualStep(
             number = 5,
             title = "Always Up to Date",
-            description = "The extraction engine auto-updates on launch. You can also tap the update icon in the top-right bar anytime if a site changes."
+            description = "The extraction engine checks for updates daily. You can also tap the update icon in the top-right bar anytime if a site changes."
         )
 
         Spacer(modifier = Modifier.height(4.dp))
@@ -67,13 +70,14 @@ fun ManualScreen() {
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(1.dp, BorderWhite5)
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     "Created by Yashpal Singh Sarangdevot",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
@@ -87,22 +91,39 @@ fun ManualScreen() {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
-                        onClick = { uriHandler.openUri("https://github.com/yashpalsinghsarangdevot") },
+                        onClick = {
+                            runCatching {
+                                uriHandler.openUri("https://github.com/yashpalsinghsarangdevot")
+                            }
+                        },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, extendedColors.inputBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.github_logo),
                             contentDescription = null,
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("GitHub", maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = { uriHandler.openUri("https://instagram.com/yashhpalsingh_sarangdevot") },
+                        onClick = {
+                            runCatching {
+                                uriHandler.openUri("https://instagram.com/yashhpalsingh_sarangdevot")
+                            }
+                        },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, extendedColors.inputBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.instagram_logo),
@@ -122,11 +143,13 @@ fun ManualScreen() {
 
 @Composable
 fun ManualStep(number: Int, title: String, description: String) {
+    val extendedColors = LocalExtendedColors.current
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, BorderWhite5)
+        border = BorderStroke(1.dp, extendedColors.cardBorder)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text(

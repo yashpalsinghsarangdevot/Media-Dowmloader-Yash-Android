@@ -7,5 +7,7 @@ class DownloadRepository(private val downloadDao: DownloadDao) {
 
     suspend fun insert(download: DownloadHistory) = downloadDao.insertDownload(download)
 
+    suspend fun deleteById(id: Int) = downloadDao.deleteById(id)
+
     suspend fun clearHistory() = downloadDao.clearHistory()
 }

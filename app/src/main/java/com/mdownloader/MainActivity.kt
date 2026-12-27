@@ -1,23 +1,32 @@
 package com.mdownloader
 
+import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +36,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -36,8 +48,9 @@ import androidx.work.WorkManager
 import com.mdownloader.ui.screens.AnalyzerScreen
 import com.mdownloader.ui.screens.HistoryScreen
 import com.mdownloader.ui.screens.ManualScreen
-import com.mdownloader.ui.theme.BorderWhite5
+import com.mdownloader.ui.theme.LocalExtendedColors
 import com.mdownloader.ui.theme.MyApplicationTheme
+import com.mdownloader.util.MediaUtils
 import com.mdownloader.viewmodel.MainViewModel
 import com.mdownloader.viewmodel.MainViewModelFactory
 
@@ -45,43 +58,134 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels {
         val app = application as MediaDownloaderApp
-        MainViewModelFactory(app.repository, WorkManager.getInstance(app))
+        MainViewModelFactory(
+            repository = app.repository,
+            workManager = WorkManager.getInstance(app),
+            ensureEngineReady = { app.ensureInitialized().getOrThrow() }
+        )
     }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* handled gracefully */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-        )
 
-        // Handle shared intent from YouTube / Instagram / Browser
-        intent?.let {
-            if (it.action == Intent.ACTION_SEND && it.type == "text/plain") {
-                it.getStringExtra(Intent.EXTRA_TEXT)?.let { url ->
-                    viewModel.updateUrl(url)
-                    viewModel.analyzeLink()
-                }
+        // H5: Request POST_NOTIFICATIONS on Android 13+ (API 33+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+
+        // H4: Process launch share intent only on fresh launch (not configuration changes)
+        if (savedInstanceState == null) {
+            handleSharedIntent(intent)
         }
 
         setContent {
-            MyApplicationTheme {
-                MainScreen(viewModel)
+            val prefs = remember {
+                getSharedPreferences(MediaDownloaderApp.PREFS_NAME, Context.MODE_PRIVATE)
+            }
+            val systemDark = isSystemInDarkTheme()
+            var isDarkTheme by remember {
+                mutableStateOf(
+                    if (prefs.contains(MediaDownloaderApp.KEY_DARK_THEME)) {
+                        prefs.getBoolean(MediaDownloaderApp.KEY_DARK_THEME, systemDark)
+                    } else {
+                        systemDark
+                    }
+                )
+            }
+
+            // Dynamically adjust status bar & navigation bar icon contrast for Dark / Light mode
+            DisposableEffect(isDarkTheme) {
+                val style = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
+
+            MyApplicationTheme(darkTheme = isDarkTheme) {
+                MainScreen(
+                    viewModel = viewModel,
+                    isDarkTheme = isDarkTheme,
+                    onToggleTheme = {
+                        val next = !isDarkTheme
+                        isDarkTheme = next
+                        prefs.edit().putBoolean(MediaDownloaderApp.KEY_DARK_THEME, next).apply()
+                    }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleSharedIntent(intent)
+    }
+
+    private fun handleSharedIntent(incoming: Intent?) {
+        if (incoming?.action != Intent.ACTION_SEND) return
+        if (incoming.type?.startsWith("text/plain") != true) return
+        val rawText = incoming.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val extracted = MediaUtils.extractFirstUrl(rawText) ?: return
+        viewModel.updateUrl(extracted)
+        viewModel.analyzeLink()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(viewModel: MainViewModel) {
+fun MainScreen(
+    viewModel: MainViewModel,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit
+) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: "analyzer"
-    val state by viewModel.analyzerState.collectAsState()
+    val state by viewModel.analyzerState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val extendedColors = LocalExtendedColors.current
+
+    // C1: Runtime WRITE_EXTERNAL_STORAGE permission gate on API 24-28
+    var pendingStorageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingStorageAction
+        pendingStorageAction = null
+        if (granted) {
+            action?.invoke()
+        }
+    }
+
+    val runWithStoragePermission: (() -> Unit) -> Unit = { action ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            action()
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                action()
+            } else {
+                pendingStorageAction = action
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+    }
 
     // Keep screen awake while analyzing or downloading (auto-clears when idle to save battery)
     val keepScreenOn = state.isAnalyzing || state.downloadProgress.isDownloading || state.isProcessingQueue
@@ -97,9 +201,11 @@ fun MainScreen(viewModel: MainViewModel) {
         }
     }
 
+    // M9: Clear updateMessage after Snackbar finishes so it never replays spuriously
     LaunchedEffect(state.updateMessage) {
         if (state.updateMessage.isNotEmpty()) {
             snackbarHostState.showSnackbar(state.updateMessage)
+            viewModel.clearUpdateMessage()
         }
     }
 
@@ -107,72 +213,82 @@ fun MainScreen(viewModel: MainViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(id = R.drawable.app_logo),
-                            contentDescription = "App Logo",
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "MDownloader",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .background(
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                            RoundedCornerShape(6.dp)
-                                        )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                                ) {
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_logo),
+                                contentDescription = "App Logo",
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "v2.1",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        text = "MDownloader",
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = getTopBarSubtitle(currentRoute),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            Text(
-                                text = getTopBarSubtitle(currentRoute),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onToggleTheme) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+                                tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { viewModel.checkForUpdates(context) }) {
-                        Icon(
-                            imageVector = Icons.Default.SystemUpdate,
-                            contentDescription = "Update yt-dlp",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground
+                        IconButton(onClick = { viewModel.checkForUpdates(context) }) {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = "Update yt-dlp",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground
+                    )
                 )
-            )
+                HorizontalDivider(color = extendedColors.cardBorder, thickness = 1.dp)
+            }
         },
         bottomBar = {
             Column {
-                HorizontalDivider(color = BorderWhite5, thickness = 1.dp)
+                HorizontalDivider(color = extendedColors.cardBorder, thickness = 1.dp)
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp
@@ -245,7 +361,12 @@ fun MainScreen(viewModel: MainViewModel) {
                 .padding(innerPadding)
                 .fillMaxSize()
         ) {
-            composable("analyzer") { AnalyzerScreen(viewModel) }
+            composable("analyzer") {
+                AnalyzerScreen(
+                    viewModel = viewModel,
+                    onRequestDownload = runWithStoragePermission
+                )
+            }
             composable("history") {
                 HistoryScreen(viewModel, onRetry = { url ->
                     viewModel.retryDownload(url)

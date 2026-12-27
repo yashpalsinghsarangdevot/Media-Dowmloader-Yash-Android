@@ -10,14 +10,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Link
@@ -26,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -34,17 +37,25 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.mdownloader.ui.theme.BorderWhite10
-import com.mdownloader.ui.theme.BorderWhite5
+import com.mdownloader.ui.theme.LocalExtendedColors
+import com.mdownloader.util.MediaUtils
+import com.mdownloader.util.QualityOption
 import com.mdownloader.viewmodel.CATEGORIES
 import com.mdownloader.viewmodel.LinkAnalyzerState
+import com.mdownloader.viewmodel.LinkDetails
 import com.mdownloader.viewmodel.MainViewModel
+import java.util.Locale
 
 @Composable
-fun AnalyzerScreen(viewModel: MainViewModel) {
-    val state by viewModel.analyzerState.collectAsState()
+fun AnalyzerScreen(
+    viewModel: MainViewModel,
+    onRequestDownload: (() -> Unit) -> Unit = { it() }
+) {
+    val state by viewModel.analyzerState.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
+    val extendedColors = LocalExtendedColors.current
 
     Column(
         modifier = Modifier
@@ -59,7 +70,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, BorderWhite5)
+            border = BorderStroke(1.dp, extendedColors.cardBorder)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 OutlinedTextField(
@@ -81,7 +92,9 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                         } else {
                             IconButton(onClick = {
                                 clipboardManager.getText()?.text?.trim()?.let { pasted ->
-                                    if (pasted.isNotEmpty()) viewModel.updateUrl(pasted)
+                                    if (pasted.isNotEmpty()) {
+                                        viewModel.updateUrl(MediaUtils.extractFirstUrl(pasted) ?: pasted)
+                                    }
                                 }
                             }) {
                                 Icon(
@@ -98,7 +111,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedBorderColor = BorderWhite10,
+                        unfocusedBorderColor = extendedColors.inputBorder,
                         focusedBorderColor = MaterialTheme.colorScheme.primary
                     )
                 )
@@ -115,7 +128,10 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    enabled = state.urlInput.isNotBlank() && !state.isAnalyzing && !state.downloadProgress.isDownloading
+                    enabled = state.urlInput.isNotBlank() &&
+                        !state.isAnalyzing &&
+                        !state.downloadProgress.isDownloading &&
+                        !state.isProcessingQueue
                 ) {
                     if (state.isAnalyzing) {
                         CircularProgressIndicator(
@@ -169,7 +185,7 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
                     Icon(
                         Icons.Default.CheckCircle,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = extendedColors.success,
                         modifier = Modifier.size(44.dp)
                     )
                 },
@@ -181,9 +197,25 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
         Spacer(modifier = Modifier.height(16.dp))
 
         // Analysis Results or Empty Hint
-        if (state.linkDetails != null) {
-            AnalysisResultSection(state, viewModel)
+        val details = state.linkDetails
+        if (details != null) {
+            AnalysisResultSection(
+                details = details,
+                state = state,
+                viewModel = viewModel,
+                onRequestDownload = onRequestDownload
+            )
         } else if (!state.isAnalyzing) {
+            if (state.downloadQueue.isNotEmpty() || state.isProcessingQueue) {
+                QueueControlsCard(
+                    queueSize = state.downloadQueue.size,
+                    isProcessingQueue = state.isProcessingQueue,
+                    isDownloading = state.downloadProgress.isDownloading,
+                    onProcessQueue = { onRequestDownload { viewModel.processQueue() } },
+                    onClearQueue = viewModel::clearQueue
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "Supports YouTube (4K), Instagram, TikTok, X, Reddit, SoundCloud & 1,000+ sites.\nTip: You can also tap Share in any app and pick MDownloader.",
@@ -197,33 +229,97 @@ fun AnalyzerScreen(viewModel: MainViewModel) {
     }
 }
 
+@Composable
+private fun QueueControlsCard(
+    queueSize: Int,
+    isProcessingQueue: Boolean,
+    isDownloading: Boolean,
+    onProcessQueue: () -> Unit,
+    onClearQueue: () -> Unit
+) {
+    val extendedColors = LocalExtendedColors.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, extendedColors.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilledTonalButton(
+                onClick = onProcessQueue,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp),
+                enabled = queueSize > 0 && !isProcessingQueue && !isDownloading
+            ) {
+                Text(
+                    if (isProcessingQueue) "Running Queue..." else "Start Queue ($queueSize)",
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (queueSize > 0 && !isProcessingQueue) {
+                IconButton(onClick = onClearQueue) {
+                    Icon(
+                        Icons.Default.DeleteOutline,
+                        contentDescription = "Clear Queue",
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
-    val details = state.linkDetails!!
+fun AnalysisResultSection(
+    details: LinkDetails,
+    state: LinkAnalyzerState,
+    viewModel: MainViewModel,
+    onRequestDownload: (() -> Unit) -> Unit
+) {
     var showAdvanced by remember { mutableStateOf(false) }
+    val extendedColors = LocalExtendedColors.current
+    val trimInvalid = state.enableTrimming && !MediaUtils.isValidTrimRange(state.startTime, state.endTime)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, BorderWhite5)
+        border = BorderStroke(1.dp, extendedColors.cardBorder)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Thumbnail Preview
+            // Thumbnail Preview (L3: clean themed placeholder when thumbnail URL is blank)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black)
+                    .background(extendedColors.thumbnailPlaceholderBg),
+                contentAlignment = Alignment.Center
             ) {
-                AsyncImage(
-                    model = details.thumbnailUrl,
-                    contentDescription = "Thumbnail",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
+                if (details.thumbnailUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = details.thumbnailUrl,
+                        contentDescription = "Thumbnail",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Movie,
+                        contentDescription = "No thumbnail available",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.size(48.dp)
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -254,14 +350,14 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedBorderColor = BorderWhite10,
+                    unfocusedBorderColor = extendedColors.inputBorder,
                     focusedBorderColor = MaterialTheme.colorScheme.primary
                 )
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Responsive Format & Quality Pickers (stacked on narrow/high-DPI phones, side-by-side on wide screens)
+            // Responsive Format & Quality Pickers
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val isWide = maxWidth >= 420.dp
                 if (isWide) {
@@ -303,11 +399,18 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Fast Section Trimming Card (Video & Audio) with Slider + Fixed-Colon HH:MM:SS Boxes
+            // Fast Section Trimming Card (Video & Audio)
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, if (state.enableTrimming) MaterialTheme.colorScheme.primary else BorderWhite5)
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        trimInvalid -> MaterialTheme.colorScheme.error
+                        state.enableTrimming -> MaterialTheme.colorScheme.primary
+                        else -> extendedColors.cardBorder
+                    }
+                )
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Row(
@@ -353,25 +456,25 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 .padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            // Visual RangeSlider when total duration is known
                             val totalSec = details.durationSeconds
                             if (totalSec > 1) {
-                                val startSec = parseTimeToSeconds(state.startTime).coerceIn(0, totalSec - 1)
-                                val endSec = parseTimeToSeconds(state.endTime).coerceIn(startSec + 1, totalSec)
+                                val startSec = MediaUtils.parseTimeToSeconds(state.startTime)
+                                    .coerceIn(0, totalSec - 1)
+                                val endSec = MediaUtils.parseTimeToSeconds(state.endTime)
+                                    .coerceIn(startSec + 1, totalSec)
                                 RangeSlider(
                                     value = startSec.toFloat()..endSec.toFloat(),
                                     onValueChange = { range ->
                                         val s = range.start.toInt().coerceIn(0, totalSec - 1)
                                         val e = range.endInclusive.toInt().coerceIn(s + 1, totalSec)
-                                        viewModel.updateStartTime(formatSecondsToHHMMSS(s))
-                                        viewModel.updateEndTime(formatSecondsToHHMMSS(e))
+                                        viewModel.updateStartTime(MediaUtils.formatSecondsToHHMMSS(s))
+                                        viewModel.updateEndTime(MediaUtils.formatSecondsToHHMMSS(e))
                                     },
                                     valueRange = 0f..totalSec.toFloat(),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
 
-                            // Fixed-colon HH : MM : SS inputs (impossible to accidentally delete ':')
                             TimeSegmentPicker(
                                 label = "Start Time",
                                 timeValue = state.startTime,
@@ -382,6 +485,15 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 timeValue = state.endTime,
                                 onTimeChange = viewModel::updateEndTime
                             )
+
+                            if (trimInvalid) {
+                                Text(
+                                    text = "End time must be after start time.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 }
@@ -393,7 +505,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, BorderWhite5)
+                border = BorderStroke(1.dp, extendedColors.cardBorder)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(
@@ -468,12 +580,19 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 OutlinedTextField(
                                     value = if (state.speedLimitKB == 0) "" else state.speedLimitKB.toString(),
-                                    onValueChange = { viewModel.updateSpeedLimit(it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0) },
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter { c -> c.isDigit() }.take(7)
+                                        viewModel.updateSpeedLimit(digits.toIntOrNull() ?: 0)
+                                    },
                                     placeholder = { Text("0") },
-                                    modifier = Modifier.width(88.dp),
+                                    modifier = Modifier.width(96.dp),
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        unfocusedBorderColor = extendedColors.inputBorder,
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                                    )
                                 )
                             }
                         }
@@ -483,12 +602,12 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Clean Download Progress Card or Action Buttons
+            // Download Progress Card or Action Buttons
             if (state.downloadProgress.isDownloading) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -525,7 +644,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = BorderWhite10
+                                trackColor = extendedColors.inputBorder
                             )
                         } else {
                             LinearProgressIndicator(
@@ -535,7 +654,7 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp)),
                                 color = MaterialTheme.colorScheme.primary,
-                                trackColor = BorderWhite10
+                                trackColor = extendedColors.inputBorder
                             )
                         }
 
@@ -566,14 +685,20 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 onClick = viewModel::cancelDownload,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                             ) {
-                                Text("CANCEL", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(
+                                    "CANCEL",
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
                 }
             } else {
                 Button(
-                    onClick = { viewModel.startDownload("") },
+                    onClick = { onRequestDownload { viewModel.startDownload() } },
+                    enabled = !trimInvalid && !state.isProcessingQueue,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp),
@@ -593,21 +718,27 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                 // Compact Batch Queue Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
                         onClick = viewModel::addToQueue,
+                        enabled = !trimInvalid,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, BorderWhite10)
+                        border = BorderStroke(1.dp, extendedColors.inputBorder)
                     ) {
-                        Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Add to Queue", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (state.downloadQueue.isNotEmpty() || state.isProcessingQueue) {
                         FilledTonalButton(
-                            onClick = viewModel::processQueue,
+                            onClick = { onRequestDownload { viewModel.processQueue() } },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             enabled = state.downloadQueue.isNotEmpty() && !state.isProcessingQueue
@@ -618,6 +749,15 @@ fun AnalysisResultSection(state: LinkAnalyzerState, viewModel: MainViewModel) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                        if (state.downloadQueue.isNotEmpty() && !state.isProcessingQueue) {
+                            IconButton(onClick = viewModel::clearQueue) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "Clear Queue",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }
@@ -634,6 +774,8 @@ private fun FormatDropdown(
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val extendedColors = LocalExtendedColors.current
+
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = !expanded },
@@ -653,7 +795,7 @@ private fun FormatDropdown(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedBorderColor = BorderWhite10,
+                unfocusedBorderColor = extendedColors.inputBorder,
                 focusedBorderColor = MaterialTheme.colorScheme.primary
             )
         )
@@ -677,12 +819,14 @@ private fun FormatDropdown(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QualityDropdown(
-    selectedQuality: String,
-    qualities: List<String>,
-    onSelect: (String) -> Unit,
+    selectedQuality: QualityOption?,
+    qualities: List<QualityOption>,
+    onSelect: (QualityOption) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val extendedColors = LocalExtendedColors.current
+
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = !expanded },
@@ -690,7 +834,7 @@ private fun QualityDropdown(
     ) {
         OutlinedTextField(
             readOnly = true,
-            value = selectedQuality,
+            value = selectedQuality?.label ?: "Best",
             onValueChange = {},
             label = { Text("Quality", maxLines = 1) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
@@ -702,7 +846,7 @@ private fun QualityDropdown(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedBorderColor = BorderWhite10,
+                unfocusedBorderColor = extendedColors.inputBorder,
                 focusedBorderColor = MaterialTheme.colorScheme.primary
             )
         )
@@ -712,7 +856,7 @@ private fun QualityDropdown(
         ) {
             qualities.forEach { quality ->
                 DropdownMenuItem(
-                    text = { Text(quality) },
+                    text = { Text(quality.label) },
                     onClick = {
                         onSelect(quality)
                         expanded = false
@@ -729,16 +873,30 @@ private fun TimeSegmentPicker(
     timeValue: String,
     onTimeChange: (String) -> Unit
 ) {
-    val parts = remember(timeValue) { splitTimeParts(timeValue) }
-    var hText by remember(timeValue) { mutableStateOf(parts.first) }
-    var mText by remember(timeValue) { mutableStateOf(parts.second) }
-    var sText by remember(timeValue) { mutableStateOf(parts.third) }
+    val initialParts = remember { MediaUtils.splitTimeParts(timeValue) }
+    var hText by remember { mutableStateOf(initialParts.first) }
+    var mText by remember { mutableStateOf(initialParts.second) }
+    var sText by remember { mutableStateOf(initialParts.third) }
+    var lastEmitted by remember { mutableStateOf<String?>(timeValue) }
+
+    // C3: Sync only when timeValue changes from an external source (e.g., RangeSlider or new video)
+    LaunchedEffect(timeValue) {
+        if (MediaUtils.shouldSyncTimePickerFromExternal(timeValue, lastEmitted)) {
+            val (h, m, s) = MediaUtils.splitTimeParts(timeValue)
+            hText = h
+            mText = m
+            sText = s
+            lastEmitted = timeValue
+        }
+    }
 
     fun emitUpdated(h: String, m: String, s: String) {
         val hh = (h.toIntOrNull() ?: 0).coerceIn(0, 99)
         val mm = (m.toIntOrNull() ?: 0).coerceIn(0, 59)
         val ss = (s.toIntOrNull() ?: 0).coerceIn(0, 59)
-        onTimeChange(String.format("%02d:%02d:%02d", hh, mm, ss))
+        val formatted = String.format(Locale.US, "%02d:%02d:%02d", hh, mm, ss)
+        lastEmitted = formatted
+        onTimeChange(formatted)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -761,6 +919,9 @@ private fun TimeSegmentPicker(
                     hText = clean
                     emitUpdated(clean, mText, sText)
                 },
+                onFocusLost = {
+                    hText = (hText.toIntOrNull() ?: 0).coerceIn(0, 99).toString().padStart(2, '0')
+                },
                 modifier = Modifier.weight(1f)
             )
             Text(":", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -771,6 +932,9 @@ private fun TimeSegmentPicker(
                     val clean = raw.filter { it.isDigit() }.take(2)
                     mText = clean
                     emitUpdated(hText, clean, sText)
+                },
+                onFocusLost = {
+                    mText = (mText.toIntOrNull() ?: 0).coerceIn(0, 59).toString().padStart(2, '0')
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -783,6 +947,9 @@ private fun TimeSegmentPicker(
                     sText = clean
                     emitUpdated(hText, mText, clean)
                 },
+                onFocusLost = {
+                    sText = (sText.toIntOrNull() ?: 0).coerceIn(0, 59).toString().padStart(2, '0')
+                },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -794,39 +961,32 @@ private fun TimeDigitBox(
     value: String,
     hint: String,
     onValueChange: (String) -> Unit,
+    onFocusLost: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val extendedColors = LocalExtendedColors.current
+    var hadFocus by remember { mutableStateOf(false) }
+
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         placeholder = { Text(hint, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
         singleLine = true,
-        textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold),
+        textStyle = LocalTextStyle.current.copy(
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.SemiBold
+        ),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         shape = RoundedCornerShape(10.dp),
-        modifier = modifier
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedBorderColor = extendedColors.inputBorder,
+            focusedBorderColor = MaterialTheme.colorScheme.primary
+        ),
+        modifier = modifier.onFocusChanged { focusState ->
+            if (hadFocus && !focusState.isFocused) {
+                onFocusLost()
+            }
+            hadFocus = focusState.isFocused
+        }
     )
-}
-
-private fun splitTimeParts(time: String): Triple<String, String, String> {
-    val nums = time.trim().split(":").map { it.filter { c -> c.isDigit() } }
-    return when (nums.size) {
-        3 -> Triple(nums[0].padStart(2, '0').takeLast(2), nums[1].padStart(2, '0').takeLast(2), nums[2].padStart(2, '0').takeLast(2))
-        2 -> Triple("00", nums[0].padStart(2, '0').takeLast(2), nums[1].padStart(2, '0').takeLast(2))
-        1 -> Triple("00", "00", nums[0].padStart(2, '0').takeLast(2))
-        else -> Triple("00", "00", "00")
-    }
-}
-
-private fun parseTimeToSeconds(time: String): Int {
-    val (h, m, s) = splitTimeParts(time)
-    return (h.toIntOrNull() ?: 0) * 3600 + (m.toIntOrNull() ?: 0) * 60 + (s.toIntOrNull() ?: 0)
-}
-
-private fun formatSecondsToHHMMSS(seconds: Int): String {
-    val safe = seconds.coerceAtLeast(0)
-    val h = safe / 3600
-    val m = (safe % 3600) / 60
-    val s = safe % 60
-    return String.format("%02d:%02d:%02d", h, m, s)
 }

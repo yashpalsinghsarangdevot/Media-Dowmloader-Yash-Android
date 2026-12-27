@@ -9,27 +9,39 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.mdownloader.data.DownloadHistory
 import com.mdownloader.data.DownloadRepository
+import com.mdownloader.util.MediaUtils
+import com.mdownloader.util.QualityOption
+import com.mdownloader.util.VideoFormatInfo
 import com.mdownloader.worker.DownloadWorker
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-data class FormatDetail(
-    val id: String,
-    val note: String,
-    val ext: String,
-    val isAudioOnly: Boolean,
-    val isVideoOnly: Boolean
+data class QueueItem(
+    val url: String,
+    val title: String,
+    val category: String,
+    val formatSelector: String,
+    val selectedHeight: Int,
+    val audioBitrate: Int,
+    val enableTrimming: Boolean,
+    val startTime: String,
+    val endTime: String,
+    val playlistMode: Boolean,
+    val downloadThumbnail: Boolean,
+    val speedLimitKB: Int
 )
 
 data class LinkDetails(
@@ -38,16 +50,16 @@ data class LinkDetails(
     val thumbnailUrl: String,
     val duration: String,
     val durationSeconds: Int = 0,
-    val allFormats: List<FormatDetail>,
-    val qualities: List<String> = emptyList()
+    val allFormats: List<VideoFormatInfo>,
+    val qualities: List<QualityOption> = emptyList()
 )
 
 data class DownloadProgressState(
     val isDownloading: Boolean = false,
-    val progress: Float = 0f,
+    val progress: Float = -1f,
     val speed: String = "",
     val eta: String = "",
-    val stage: String = "Downloading..."
+    val stage: String = "Connecting..."
 )
 
 data class LinkAnalyzerState(
@@ -55,7 +67,7 @@ data class LinkAnalyzerState(
     val isAnalyzing: Boolean = false,
     val linkDetails: LinkDetails? = null,
     val selectedCategory: String = "Video (Full)",
-    val selectedQuality: String = "",
+    val selectedQuality: QualityOption? = null,
     val enableTrimming: Boolean = false,
     val startTime: String = "00:00:00",
     val endTime: String = "00:05:00",
@@ -65,7 +77,7 @@ data class LinkAnalyzerState(
     val playlistMode: Boolean = false,
     val downloadThumbnail: Boolean = false,
     val speedLimitKB: Int = 0,
-    val downloadQueue: List<String> = emptyList(),
+    val downloadQueue: List<QueueItem> = emptyList(),
     val isProcessingQueue: Boolean = false,
     val updateAvailable: Boolean = false,
     val updateMessage: String = ""
@@ -75,7 +87,8 @@ val CATEGORIES = listOf("Video (Full)", "Audio Only (MP3)", "Video-Only (No Soun
 
 class MainViewModel(
     private val repository: DownloadRepository,
-    private val workManager: WorkManager
+    private val workManager: WorkManager,
+    private val ensureEngineReady: suspend () -> Unit = {}
 ) : ViewModel() {
 
     val historyState: StateFlow<List<DownloadHistory>> = repository.allDownloads
@@ -88,73 +101,91 @@ class MainViewModel(
     private val _analyzerState = MutableStateFlow(LinkAnalyzerState())
     val analyzerState: StateFlow<LinkAnalyzerState> = _analyzerState.asStateFlow()
 
+    private var analyzeJob: Job? = null
+    private var activeObserverJob: Job? = null
+    private var queueJob: Job? = null
+    private var activeWorkId: UUID? = null
+
     fun updateUrl(url: String) {
         _analyzerState.update { it.copy(urlInput = url) }
     }
 
     fun analyzeLink() {
-        if (_analyzerState.value.urlInput.isBlank()) return
-        
-        _analyzerState.update { it.copy(isAnalyzing = true, linkDetails = null, errorMessage = null) }
-        viewModelScope.launch {
+        val rawInput = _analyzerState.value.urlInput.trim()
+        if (rawInput.isBlank() || _analyzerState.value.isProcessingQueue) return
+        val url = MediaUtils.extractFirstUrl(rawInput) ?: rawInput
+
+        analyzeJob?.cancel()
+        _analyzerState.update {
+            it.copy(
+                urlInput = url,
+                isAnalyzing = true,
+                linkDetails = null,
+                errorMessage = null,
+                enableTrimming = false,
+                startTime = "00:00:00"
+            )
+        }
+
+        analyzeJob = viewModelScope.launch {
             try {
-                val url = _analyzerState.value.urlInput
                 val videoInfo = withContext(Dispatchers.IO) {
+                    ensureEngineReady()
                     val request = YoutubeDLRequest(url)
                     request.addOption("--no-playlist")
                     YoutubeDL.getInstance().getInfo(request)
                 }
 
+                val safeDuration = videoInfo.duration.coerceAtLeast(0)
+                val parsedFormats = videoInfo.formats?.map { format ->
+                    VideoFormatInfo(
+                        formatId = format.formatId ?: "",
+                        height = format.height.coerceAtLeast(0),
+                        fps = format.fps.coerceAtLeast(0),
+                        abr = format.abr.coerceAtLeast(0),
+                        vcodec = format.vcodec ?: "",
+                        acodec = format.acodec ?: "",
+                        ext = format.ext ?: "",
+                        note = format.formatNote ?: format.format ?: ""
+                    )
+                } ?: emptyList()
+
+                val currentCategory = _analyzerState.value.selectedCategory
+                val initialQualities = MediaUtils.buildQualityOptions(parsedFormats, currentCategory)
+                val fullFormattedDuration = MediaUtils.formatSecondsToHHMMSS(safeDuration)
+
                 val details = LinkDetails(
                     url = url,
-                    title = videoInfo.title ?: "Unknown Video",
-                    thumbnailUrl = videoInfo.thumbnail ?: "https://images.unsplash.com/photo-1611162617474-5b21e879e113?q=80&w=1000&auto=format&fit=crop",
-                    duration = formatDuration(videoInfo.duration),
-                    durationSeconds = videoInfo.duration.coerceAtLeast(0),
-                    allFormats = videoInfo.formats?.map { format ->
-                        FormatDetail(
-                            id = format.formatId ?: "",
-                            note = format.formatNote ?: format.format ?: "Unknown",
-                            ext = format.ext ?: "",
-                            isAudioOnly = format.vcodec == "none",
-                            isVideoOnly = format.acodec == "none"
-                        )
-                    } ?: emptyList()
+                    title = videoInfo.title?.takeIf { it.isNotBlank() } ?: "Unknown Video",
+                    thumbnailUrl = videoInfo.thumbnail?.takeIf { it.isNotBlank() } ?: "",
+                    duration = MediaUtils.formatDuration(safeDuration),
+                    durationSeconds = safeDuration,
+                    allFormats = parsedFormats,
+                    qualities = initialQualities
                 )
 
-                val initialQualities = getQualitiesForCategory(details.allFormats, _analyzerState.value.selectedCategory)
-                
-                val fullFormattedDuration = String.format("%02d:%02d:%02d", 
-                    videoInfo.duration / 3600, 
-                    (videoInfo.duration % 3600) / 60, 
-                    videoInfo.duration % 60
-                )
-
-                _analyzerState.update { 
+                _analyzerState.update {
                     it.copy(
                         isAnalyzing = false,
-                        linkDetails = details.copy(qualities = initialQualities),
-                        selectedQuality = initialQualities.firstOrNull() ?: "Best",
+                        linkDetails = details,
+                        selectedQuality = initialQualities.firstOrNull(),
                         downloadFinished = false,
+                        enableTrimming = false,
+                        startTime = "00:00:00",
                         endTime = fullFormattedDuration
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
-                _analyzerState.update { it.copy(isAnalyzing = false, errorMessage = "Failed to analyze link: ${e.message}") }
+                _analyzerState.update {
+                    it.copy(
+                        isAnalyzing = false,
+                        errorMessage = "Failed to analyze link: ${e.message ?: "Unknown error"}"
+                    )
+                }
             }
-        }
-    }
-
-    private fun formatDuration(seconds: Int): String {
-        if (seconds <= 0) return "00:00"
-        val h = seconds / 3600
-        val m = (seconds % 3600) / 60
-        val s = seconds % 60
-        return if (h > 0) {
-            String.format("%02d:%02d:%02d", h, m, s)
-        } else {
-            String.format("%02d:%02d", m, s)
         }
     }
 
@@ -170,11 +201,11 @@ class MainViewModel(
         _analyzerState.update { state ->
             val details = state.linkDetails
             if (details != null) {
-                val newQualities = getQualitiesForCategory(details.allFormats, category)
+                val newQualities = MediaUtils.buildQualityOptions(details.allFormats, category)
                 state.copy(
                     selectedCategory = category,
                     linkDetails = details.copy(qualities = newQualities),
-                    selectedQuality = newQualities.firstOrNull() ?: "Best"
+                    selectedQuality = newQualities.firstOrNull()
                 )
             } else {
                 state.copy(selectedCategory = category)
@@ -182,33 +213,7 @@ class MainViewModel(
         }
     }
 
-    private fun getQualitiesForCategory(formats: List<FormatDetail>, category: String): List<String> {
-        return when {
-            category.contains("Audio") -> {
-                formats.filter { it.isAudioOnly }
-                    .map { format ->
-                        val bitrate = format.note.filter { it.isDigit() }.toIntOrNull() ?: 0
-                        if (bitrate > 0) "${bitrate}kbps" else "Standard Audio"
-                    }
-                    .distinct()
-                    .sortedByDescending { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
-            }
-            else -> {
-                val standardResolutions = listOf("144p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p")
-                formats.filter { !it.isAudioOnly && it.ext.lowercase() == "mp4" }
-                    .filter { format -> 
-                        standardResolutions.any { res -> format.note.contains(res, ignoreCase = true) } || 
-                        format.note.contains("best", ignoreCase = true) || 
-                        format.note.contains("quality", ignoreCase = true)
-                    }
-                    .map { it.note }
-                    .distinct()
-                    .sortedByDescending { it.filter { c -> c.isDigit() }.toIntOrNull() ?: 0 }
-            }
-        }.ifEmpty { listOf("Best (mp4)") }
-    }
-
-    fun updateQuality(quality: String) {
+    fun updateQuality(quality: QualityOption) {
         _analyzerState.update { it.copy(selectedQuality = quality) }
     }
 
@@ -224,76 +229,150 @@ class MainViewModel(
         _analyzerState.update { it.copy(endTime = time) }
     }
 
-    fun startDownload(savePath: String): UUID? {
+    private fun buildCurrentQueueItem(): QueueItem? {
         val state = _analyzerState.value
         val details = state.linkDetails ?: return null
-        
-        // Find format ID
-        val selectedFormat = details.allFormats.find { 
-            it.note == state.selectedQuality
-        }?.id ?: "best"
+        val selected = state.selectedQuality ?: details.qualities.firstOrNull()
+        val formatSelector = selected?.formatSelector
+            ?: MediaUtils.buildPlaylistFormatSelector(state.selectedCategory, 0)
+        val audioBitrate = if (state.selectedCategory.contains("Audio", ignoreCase = true)) {
+            (selected?.abr ?: 320).takeIf { it > 0 } ?: 320
+        } else {
+            320
+        }
 
+        return QueueItem(
+            url = details.url,
+            title = details.title.ifBlank { "media" },
+            category = state.selectedCategory,
+            formatSelector = formatSelector,
+            selectedHeight = selected?.height ?: 0,
+            audioBitrate = audioBitrate,
+            enableTrimming = state.enableTrimming,
+            startTime = state.startTime,
+            endTime = state.endTime,
+            playlistMode = state.playlistMode,
+            downloadThumbnail = state.downloadThumbnail,
+            speedLimitKB = state.speedLimitKB
+        )
+    }
+
+    fun startDownload(): UUID? {
+        val state = _analyzerState.value
+        if (state.downloadProgress.isDownloading || state.isProcessingQueue) return null
+        val item = buildCurrentQueueItem() ?: return null
+
+        if (item.enableTrimming && !MediaUtils.isValidTrimRange(item.startTime, item.endTime)) {
+            _analyzerState.update {
+                it.copy(errorMessage = "End time must be after start time to trim.")
+            }
+            return null
+        }
+
+        _analyzerState.update { it.copy(errorMessage = null, downloadFinished = false) }
+        val requestId = enqueueWorkForItem(item)
+        activeObserverJob?.cancel()
+        activeObserverJob = viewModelScope.launch {
+            observeWorkUntilFinished(requestId, suppressFinishDialog = false)
+        }
+        return requestId
+    }
+
+    private fun enqueueWorkForItem(item: QueueItem): UUID {
         val inputData = Data.Builder()
-            .putString("url", details.url)
-            .putString("title", details.title)
-            .putString("formatId", selectedFormat)
-            .putString("category", state.selectedCategory)
-            .putBoolean("enableTrimming", state.enableTrimming)
-            .putString("startTime", state.startTime)
-            .putString("endTime", state.endTime)
-            .putBoolean("playlistMode", state.playlistMode)
-            .putBoolean("downloadThumbnail", state.downloadThumbnail)
-            .putInt("speedLimitKB", state.speedLimitKB)
+            .putString("url", item.url)
+            .putString("title", item.title)
+            .putString("formatSelector", item.formatSelector)
+            .putInt("selectedHeight", item.selectedHeight)
+            .putInt("audioBitrate", item.audioBitrate)
+            .putString("category", item.category)
+            .putBoolean("enableTrimming", item.enableTrimming)
+            .putString("startTime", item.startTime)
+            .putString("endTime", item.endTime)
+            .putBoolean("playlistMode", item.playlistMode)
+            .putBoolean("downloadThumbnail", item.downloadThumbnail)
+            .putInt("speedLimitKB", item.speedLimitKB)
             .build()
 
         val downloadRequest = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(inputData)
-            .addTag("download_${details.url}")
+            .addTag("mdownloader_download")
             .build()
 
+        activeWorkId = downloadRequest.id
+        _analyzerState.update {
+            it.copy(
+                downloadProgress = DownloadProgressState(
+                    isDownloading = true,
+                    progress = -1f,
+                    speed = "",
+                    eta = "",
+                    stage = "Starting..."
+                )
+            )
+        }
         workManager.enqueue(downloadRequest)
+        return downloadRequest.id
+    }
 
-        viewModelScope.launch {
-            workManager.getWorkInfoByIdFlow(downloadRequest.id).collect { workInfo ->
+    private suspend fun observeWorkUntilFinished(
+        requestId: UUID,
+        suppressFinishDialog: Boolean
+    ): WorkInfo.State {
+        var finalState = WorkInfo.State.CANCELLED
+        workManager.getWorkInfoByIdFlow(requestId)
+            .transformWhile { info ->
+                emit(info)
+                info == null || !info.state.isFinished
+            }
+            .collect { workInfo ->
                 if (workInfo != null) {
                     val rawProgress = workInfo.progress.getFloat("progress", -1f)
                     val speed = workInfo.progress.getString("speed") ?: ""
                     val eta = workInfo.progress.getString("eta") ?: ""
                     val stage = workInfo.progress.getString("stage") ?: "Connecting..."
 
-                    _analyzerState.update { curr ->
-                        curr.copy(
-                            downloadProgress = curr.downloadProgress.copy(
-                                isDownloading = workInfo.state == WorkInfo.State.RUNNING || workInfo.state == WorkInfo.State.ENQUEUED,
-                                progress = if (rawProgress < 0f) -1f else rawProgress / 100f,
-                                speed = speed,
-                                eta = eta,
-                                stage = stage
+                    if (!workInfo.state.isFinished) {
+                        _analyzerState.update { curr ->
+                            curr.copy(
+                                downloadProgress = curr.downloadProgress.copy(
+                                    isDownloading = true,
+                                    progress = if (rawProgress < 0f) -1f else rawProgress / 100f,
+                                    speed = speed,
+                                    eta = eta,
+                                    stage = stage
+                                )
                             )
-                        )
-                    }
-
-                    if (workInfo.state == WorkInfo.State.SUCCEEDED || workInfo.state == WorkInfo.State.FAILED) {
-                        _analyzerState.update { 
-                            it.copy(
+                        }
+                    } else {
+                        finalState = workInfo.state
+                        if (activeWorkId == requestId) activeWorkId = null
+                        val workerError = if (workInfo.state == WorkInfo.State.FAILED) {
+                            workInfo.outputData.getString("error") ?: "Download failed. Check History for details."
+                        } else {
+                            null
+                        }
+                        _analyzerState.update { curr ->
+                            curr.copy(
                                 downloadProgress = DownloadProgressState(isDownloading = false),
-                                downloadFinished = workInfo.state == WorkInfo.State.SUCCEEDED
+                                downloadFinished = !suppressFinishDialog && workInfo.state == WorkInfo.State.SUCCEEDED,
+                                errorMessage = workerError ?: curr.errorMessage
                             )
                         }
                     }
                 }
             }
-        }
-        return downloadRequest.id
+        return finalState
     }
 
     fun retryDownload(url: String) {
+        if (_analyzerState.value.downloadProgress.isDownloading || _analyzerState.value.isProcessingQueue) return
         _analyzerState.update { it.copy(urlInput = url) }
         analyzeLink()
     }
 
     fun dismissDownloadFinished() {
-        _analyzerState.update { 
+        _analyzerState.update {
             it.copy(
                 downloadFinished = false,
                 linkDetails = null,
@@ -304,23 +383,36 @@ class MainViewModel(
     }
 
     fun cancelDownload() {
-        val url = _analyzerState.value.linkDetails?.url ?: return
-        workManager.cancelAllWorkByTag("download_$url")
-        _analyzerState.update { 
+        queueJob?.cancel()
+        queueJob = null
+        activeObserverJob?.cancel()
+        activeObserverJob = null
+
+        activeWorkId?.let { workId ->
+            workManager.cancelWorkById(workId)
+        }
+        activeWorkId = null
+
+        _analyzerState.update {
             it.copy(
                 downloadProgress = DownloadProgressState(isDownloading = false),
+                isProcessingQueue = false,
                 downloadFinished = false
             )
         }
     }
-    
+
+    fun deleteHistoryItem(id: Int) {
+        viewModelScope.launch {
+            repository.deleteById(id)
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
             repository.clearHistory()
         }
     }
-
-    // === NEW FEATURES ===
 
     fun togglePlaylistMode(enabled: Boolean) {
         _analyzerState.update { it.copy(playlistMode = enabled) }
@@ -331,76 +423,67 @@ class MainViewModel(
     }
 
     fun updateSpeedLimit(kb: Int) {
-        _analyzerState.update { it.copy(speedLimitKB = kb) }
+        _analyzerState.update { it.copy(speedLimitKB = kb.coerceIn(0, 9_999_999)) }
     }
 
     fun addToQueue() {
-        val state = _analyzerState.value
-        val details = state.linkDetails ?: return
-        
-        val selectedFormat = details.allFormats.find { 
-            it.note == state.selectedQuality
-        }?.id ?: "best"
-
-        val queueItem = "${details.url}|${details.title}|${state.selectedCategory}|$selectedFormat|${state.enableTrimming}|${state.startTime}|${state.endTime}"
-        
-        _analyzerState.update { 
-            it.copy(downloadQueue = it.downloadQueue + queueItem)
+        val item = buildCurrentQueueItem() ?: return
+        if (item.enableTrimming && !MediaUtils.isValidTrimRange(item.startTime, item.endTime)) {
+            _analyzerState.update {
+                it.copy(errorMessage = "End time must be after start time to add trimmed clip to queue.")
+            }
+            return
         }
+        _analyzerState.update {
+            it.copy(
+                errorMessage = null,
+                downloadQueue = it.downloadQueue + item
+            )
+        }
+    }
+
+    fun clearQueue() {
+        if (_analyzerState.value.isProcessingQueue) return
+        _analyzerState.update { it.copy(downloadQueue = emptyList()) }
     }
 
     fun processQueue() {
         val state = _analyzerState.value
-        if (state.downloadQueue.isEmpty()) return
-        if (state.isProcessingQueue) return
-        
-        _analyzerState.update { it.copy(isProcessingQueue = true) }
-        
-        viewModelScope.launch {
-            while (true) {
-                val current = _analyzerState.value
-                if (current.downloadQueue.isEmpty()) {
-                    _analyzerState.update { it.copy(isProcessingQueue = false) }
-                    break
-                }
-                
-                val item = current.downloadQueue.first()
-                val parts = item.split("|")
-                if (parts.size < 7) {
-                    _analyzerState.update { it.copy(downloadQueue = current.downloadQueue.drop(1)) }
-                    continue
-                }
-                
-                val url = parts[0]
-                val title = parts[1]
-                val category = parts[2]
-                val formatId = parts[3]
-                val trimEnabled = parts[4] == "true"
-                val startTime = parts[5]
-                val endTime = parts[6]
+        if (state.downloadQueue.isEmpty() || state.isProcessingQueue || state.downloadProgress.isDownloading) {
+            return
+        }
 
-                _analyzerState.update { curr ->
-                    curr.copy(
-                        urlInput = url,
-                        linkDetails = curr.linkDetails?.copy(url = url, title = title),
-                        selectedCategory = category,
-                        selectedQuality = formatId,
-                        enableTrimming = trimEnabled,
-                        startTime = startTime,
-                        endTime = endTime,
-                        downloadProgress = DownloadProgressState(isDownloading = false, progress = 0f, speed = "", eta = "")
-                    )
-                }
-                
-                _analyzerState.update { it.copy(downloadQueue = it.downloadQueue.drop(1)) }
-                
-                // Trigger the download and await completion before moving to next item
-                val requestId = startDownload("")
-                if (requestId != null) {
-                    workManager.getWorkInfoByIdFlow(requestId).first { workInfo ->
-                        workInfo != null && workInfo.state.isFinished
+        _analyzerState.update {
+            it.copy(isProcessingQueue = true, errorMessage = null, downloadFinished = false)
+        }
+
+        queueJob = viewModelScope.launch {
+            var anySucceeded = false
+            try {
+                while (true) {
+                    val currentQueue = _analyzerState.value.downloadQueue
+                    if (currentQueue.isEmpty()) break
+
+                    val item = currentQueue.first()
+                    _analyzerState.update { it.copy(downloadQueue = it.downloadQueue.drop(1)) }
+
+                    val requestId = enqueueWorkForItem(item)
+                    val resultState = observeWorkUntilFinished(requestId, suppressFinishDialog = true)
+                    if (resultState == WorkInfo.State.SUCCEEDED) {
+                        anySucceeded = true
                     }
                 }
+                _analyzerState.update {
+                    it.copy(
+                        isProcessingQueue = false,
+                        downloadFinished = anySucceeded
+                    )
+                }
+            } catch (e: CancellationException) {
+                _analyzerState.update { it.copy(isProcessingQueue = false) }
+                throw e
+            } finally {
+                queueJob = null
             }
         }
     }
@@ -410,14 +493,18 @@ class MainViewModel(
             try {
                 _analyzerState.update { it.copy(updateMessage = "Checking for updates...") }
                 val (updated, message) = com.mdownloader.util.UpdateChecker.checkAndUpdate(context)
-                _analyzerState.update { 
+                _analyzerState.update {
                     it.copy(updateAvailable = updated, updateMessage = message)
                 }
             } catch (e: Exception) {
-                _analyzerState.update { 
+                _analyzerState.update {
                     it.copy(updateMessage = "Update check failed: ${e.message}")
                 }
             }
         }
+    }
+
+    fun clearUpdateMessage() {
+        _analyzerState.update { it.copy(updateMessage = "") }
     }
 }

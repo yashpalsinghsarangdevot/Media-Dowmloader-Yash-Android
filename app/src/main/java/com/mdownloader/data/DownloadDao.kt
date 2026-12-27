@@ -14,6 +14,9 @@ interface DownloadDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDownload(download: DownloadHistory)
 
+    @Query("DELETE FROM downloads WHERE id = :id")
+    suspend fun deleteById(id: Int)
+
     @Query("DELETE FROM downloads")
     suspend fun clearHistory()
 }

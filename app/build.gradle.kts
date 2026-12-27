@@ -14,13 +14,13 @@ android {
     applicationId = "com.mdownloader"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "2.1.0"
+    versionCode = 4
+    versionName = "2.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
-      abiFilters += listOf("arm64-v8a")
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
     }
   }
 
@@ -28,11 +28,13 @@ android {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() } ?: "${rootDir}/my-upload-key.jks"
       val ksFile = rootProject.file(keystorePath)
-      if (ksFile.exists()) {
+      val storePass = System.getenv("STORE_PASSWORD")
+      val keyPass = System.getenv("KEY_PASSWORD")
+      if (ksFile.exists() && !storePass.isNullOrBlank() && !keyPass.isNullOrBlank()) {
         storeFile = ksFile
-        storePassword = System.getenv("STORE_PASSWORD")
-        keyAlias = "upload"
-        keyPassword = System.getenv("KEY_PASSWORD")
+        storePassword = storePass
+        keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "upload"
+        keyPassword = keyPass
       }
     }
   }
@@ -49,6 +51,9 @@ android {
       }
     }
     debug {
+      ndk {
+        abiFilters += listOf("x86_64")
+      }
     }
   }
   compileOptions {
@@ -67,6 +72,12 @@ android {
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
+java {
+  toolchain {
+    languageVersion.set(JavaLanguageVersion.of(17))
+  }
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -74,8 +85,6 @@ secrets {
   defaultPropertiesFileName = ".env.example"
 }
 
-// Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
@@ -95,7 +104,6 @@ dependencies {
   implementation(libs.coil.compose)
   implementation(libs.youtubedl)
   implementation(libs.youtubedl.ffmpeg)
-  implementation(libs.ffmpeg.kit)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
